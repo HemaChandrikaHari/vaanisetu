@@ -1,3 +1,4 @@
+import "./firebaseWeb.js";
 import { useEffect, useRef, useState } from "react";
 import { registerPlugin } from "@capacitor/core";
 import AuthGate from "./AuthGate.jsx";

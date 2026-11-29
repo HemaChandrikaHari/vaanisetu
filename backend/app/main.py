@@ -1,4 +1,7 @@
 from fastapi import FastAPI
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
@@ -29,6 +32,8 @@ app.include_router(conversation_router)
 
 @app.get("/")
 async def root():
+    if (web_dir / "index.html").is_file():
+        return FileResponse(web_dir / "index.html")
     return {"name": "VaaniSetu API", "status": "running", "mode": settings.app_mode}
 
 @app.get("/health")
@@ -55,3 +60,7 @@ async def get_languages():
             "text_to_speech_languages": 11,
         },
     }
+
+web_dir = Path(__file__).resolve().parent.parent / "web"
+if web_dir.is_dir():
+    app.mount("/", StaticFiles(directory=web_dir, html=True), name="frontend")

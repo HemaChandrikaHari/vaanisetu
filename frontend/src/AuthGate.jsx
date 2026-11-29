@@ -3,7 +3,7 @@ import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import { Capacitor } from "@capacitor/core";
 
 const isNative = Capacitor.isNativePlatform();
-const hasNativeAuth = isNative && Capacitor.isPluginAvailable("FirebaseAuthentication");
+const hasNativeAuth = !isNative || Capacitor.isPluginAvailable("FirebaseAuthentication");
 
 function messageFor(error) {
   const code = error?.code || "";
@@ -127,7 +127,6 @@ export default function AuthGate({ children }) {
     return <div className="app-auth-wrap"><div className="account-strip"><span className="account-avatar">{(user.displayName || user.email || "V").slice(0, 1).toUpperCase()}</span><span className="account-copy"><strong>{user.displayName || "VaaniSetu user"}</strong><small>{contactPhone || user.email}</small></span><button type="button" className="account-signout" onClick={signOut}>Sign out</button></div>{children(user)}</div>;
   }
 
-  if (!isNative) return <main className="auth-shell"><section className="auth-card"><div className="auth-brand-mark">VS</div><p className="auth-eyebrow">VOICE CONNECTS INDIA</p><h1>Welcome to VaaniSetu</h1><p>Email verification and secure sign-in are available in the Android app. Open the installed APK to create your account or sign in.</p></section></main>;
 
   if (!hasNativeAuth) return (
     <main className="auth-shell">
