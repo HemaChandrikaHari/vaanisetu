@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 
 const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
