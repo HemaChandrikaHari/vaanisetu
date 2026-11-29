@@ -35,9 +35,8 @@ function AppContent() {
   const [translatedAudioUrl, setTranslatedAudioUrl] = useState("");
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [activeTab, setActiveTab] = useState("translate");
-  const [callStatus, setCallStatus] = useState(null);
-  const [androidCallStatus, setAndroidCallStatus] = useState(null);
-  const [androidCallBusy, setAndroidCallBusy] = useState(false);
+  const [audioProbeStatus, setAudioProbeStatus] = useState(null);
+  const [audioProbeBusy, setAudioProbeBusy] = useState(false);
   const mediaRecorderRef = useRef(null);
   const streamRef = useRef(null);
   const chunksRef = useRef([]);
@@ -60,13 +59,8 @@ function AppContent() {
       })
       .catch(() => setLanguages([]));
 
-    fetch(`${apiBase}/api/calls/provider-status`)
-      .then((response) => response.ok ? response.json() : null)
-      .then(setCallStatus)
-      .catch(() => setCallStatus(null));
-
     if (window.Capacitor?.isNativePlatform?.()) {
-      CallRedirection.getStatus().then(setAndroidCallStatus).catch(() => setAndroidCallStatus({ supported: false }));
+      CallRedirection.getAudioProbeStatus().then(setAudioProbeStatus).catch(() => setAudioProbeStatus({ state: "unavailable" }));
     }
 
     return () => {
@@ -74,6 +68,14 @@ function AppContent() {
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, [apiBase]);
+
+  useEffect(() => {
+    if (activeTab !== "call" || !window.Capacitor?.isNativePlatform?.()) return undefined;
+    const refresh = () => CallRedirection.getAudioProbeStatus().then(setAudioProbeStatus).catch(() => {});
+    refresh();
+    const interval = window.setInterval(refresh, 1000);
+    return () => window.clearInterval(interval);
+  }, [activeTab]);
 
   function saveApiBase() {
     try {
@@ -237,44 +239,62 @@ function AppContent() {
     setNotice("Direction switched. You can now translate the other way.");
   }
 
-  async function requestAndroidCallRole() {
-    setAndroidCallBusy(true);
-    try {
-      const result = await CallRedirection.requestRole();
-      const status = await CallRedirection.getStatus();
-      setAndroidCallStatus(status);
-      setNotice(result?.roleHeld ? "Android call-redirection permission is enabled." : "Android call-redirection permission was not granted.");
-    } catch (error) {
-      setNotice(error.message || "Could not request Android call-redirection permission.");
-    } finally {
-      setAndroidCallBusy(false);
-    }
-  }
-
-  async function refreshAndroidCallStatus() {
-    setAndroidCallBusy(true);
-    try {
-      const status = await CallRedirection.getStatus();
-      setAndroidCallStatus(status);
-      setNotice("Android call-redirection diagnostics refreshed.");
-    } catch (error) {
-      setNotice(error.message || "Could not refresh Android call status.");
-    } finally {
-      setAndroidCallBusy(false);
-    }
-  }
-
   async function saveAndroidCallLanguages() {
-    setAndroidCallBusy(true);
     try {
       await CallRedirection.saveLanguageDirection({ sourceLanguage: languageCode, targetLanguage: targetLanguageCode });
-      const status = await CallRedirection.getStatus();
-      setAndroidCallStatus(status);
       setNotice("Your preferred call language direction has been saved on this Android device.");
     } catch (error) {
       setNotice(error.message || "Could not save the call language direction.");
+    }
+  }
+
+  async function refreshAudioProbeStatus() {
+    setAudioProbeBusy(true);
+    try {
+      const status = await CallRedirection.getAudioProbeStatus();
+      setAudioProbeStatus(status);
+    } catch (error) {
+      setNotice(error.message || "Could not read local microphone diagnostics.");
     } finally {
-      setAndroidCallBusy(false);
+      setAudioProbeBusy(false);
+    }
+  }
+
+  async function startAudioProbe() {
+    setAudioProbeBusy(true);
+    try {
+      const permission = await CallRedirection.requestMicrophonePermission();
+      if (!permission?.granted) throw new Error("Microphone permission was not granted.");
+      await CallRedirection.startAudioProbe();
+      const status = await CallRedirection.getAudioProbeStatus();
+      setAudioProbeStatus(status);
+      setNotice("Local microphone test started. Keep it running while you open the Phone app and make a call.");
+    } catch (error) {
+      setNotice(error.message || "Could not start the local microphone test.");
+    } finally {
+      setAudioProbeBusy(false);
+    }
+  }
+
+  async function stopAudioProbe() {
+    setAudioProbeBusy(true);
+    try {
+      await CallRedirection.stopAudioProbe();
+      const status = await CallRedirection.getAudioProbeStatus();
+      setAudioProbeStatus(status);
+      setNotice("Local microphone test stopped.");
+    } catch (error) {
+      setNotice(error.message || "Could not stop the local microphone test.");
+    } finally {
+      setAudioProbeBusy(false);
+    }
+  }
+
+  async function openPhoneDialer() {
+    try {
+      await CallRedirection.openPhoneDialer();
+    } catch (error) {
+      setNotice(error.message || "Could not open the Phone app.");
     }
   }
 
@@ -292,10 +312,10 @@ function AppContent() {
       <nav className="mobile-tabs" aria-label="Main navigation">
         <button type="button" className={activeTab === "translate" ? "active" : ""} onClick={() => setActiveTab("translate")}><span>◉</span> Translate</button>
         <button type="button" className={activeTab === "history" ? "active" : ""} onClick={() => setActiveTab("history")}><span>◷</span> History</button>
-        <button type="button" className={activeTab === "conversation" ? "active" : ""} onClick={() => setActiveTab("conversation")}><span>◉</span> Voice room</button>
-        <button type="button" className={activeTab === "call" ? "active" : ""} onClick={() => setActiveTab("call")}><span>☎</span> Phone call</button>
+        <button type="button" className={activeTab === "room" ? "active" : ""} onClick={() => setActiveTab("room")}>Voice room</button>
+        <button type="button" className={activeTab === "call" ? "active" : ""} onClick={() => setActiveTab("call")}><span>☎</span> One-phone test</button>
       </nav>
-      {activeTab === "history" ? <ConversationHistory /> : activeTab === "conversation" ? <ConversationRoom apiBase={apiBase} /> : activeTab === "translate" ? <section className="hero">
+      {activeTab === "room" ? <ConversationRoom key={apiBase} apiBase={apiBase} authHeaders={firebaseAuthHeaders} /> : activeTab === "history" ? <ConversationHistory /> : activeTab === "translate" ? <section className="hero">
         <p className="eyebrow">VOICE-FIRST COMMUNICATION</p>
         <h1>Speak freely.<br /><span>Understand each other.</span></h1>
         <p className="intro">Speak in your language. VaaniSetu recognises your words, translates them and speaks them in another Indian language.</p>
@@ -336,47 +356,44 @@ function AppContent() {
         </section>
         <div className="privacy-note"><span>🔒</span><p>Audio is processed in memory by this backend and is not saved to disk by VaaniSetu. In live mode, the clip is sent to Sarvam AI for transcription. Translated text is sent to Sarvam for voice generation.</p></div>
       </section> : <section className="hero call-hero">
-        <p className="eyebrow">ONE APP. TWO LANGUAGES. NO APP NEEDED FOR THE OTHER PERSON.</p>
-        <h1>Make every<br /><span>conversation closer.</span></h1>
-        <p className="intro">VaaniSetu is being built to work alongside your existing Android Phone app. The other person will answer a normal phone call and will not need to install VaaniSetu.</p>
+        <p className="eyebrow">ONE-PHONE FEASIBILITY TEST · LOCAL ONLY</p>
+        <h1>Test the call<br /><span>audio path.</span></h1>
+        <p className="intro">This prototype checks whether Android lets VaaniSetu use the microphone while your normal SIM call is active. The other person does not install anything. No audio is uploaded or stored.</p>
         <section className="recorder-card call-card">
           <div className="recorder-heading"><div><span className="field-label">TRANSLATED PHONE CALL</span><h2>Set up your call</h2></div><span className="mode-label">ANDROID INTEGRATION</span></div>
-          {window.Capacitor?.isNativePlatform?.() && <section className="android-integration-panel">
-            <span className="field-label">ANDROID PHONE APP INTEGRATION</span>
-            <p>Allow VaaniSetu to handle outgoing-call routing on this device. Your regular Phone app remains your dialler.</p>
+          {window.Capacitor?.isNativePlatform?.() ? <section className="android-integration-panel">
+            <span className="field-label">ONE-PHONE AUDIO TEST</span>
+            <p>Choose the two languages, start the local microphone probe, then use your ordinary Phone app. The other caller does not install VaaniSetu.</p>
             <label className="select-label" htmlFor="call-source-language">You speak</label>
-            <select id="call-source-language" value={languageCode} onChange={(event) => setLanguageCode(event.target.value)} disabled={androidCallBusy}>
+            <select id="call-source-language" value={languageCode} onChange={(event) => setLanguageCode(event.target.value)} disabled={audioProbeBusy}>
               {languages.map((language) => <option key={language.code} value={language.code}>{language.name}</option>)}
             </select>
             <label className="select-label" htmlFor="call-target-language">They speak</label>
-            <select id="call-target-language" value={targetLanguageCode} onChange={(event) => setTargetLanguageCode(event.target.value)} disabled={androidCallBusy}>
+            <select id="call-target-language" value={targetLanguageCode} onChange={(event) => setTargetLanguageCode(event.target.value)} disabled={audioProbeBusy}>
               {ttsLanguages.map((language) => <option key={language.code} value={language.code}>{language.name}</option>)}
             </select>
-            <button type="button" className="swap-button" onClick={saveAndroidCallLanguages} disabled={androidCallBusy || languageCode === targetLanguageCode}>Save call languages</button>
-            <div className="call-status-panel">
-              <span className={`status-dot ${androidCallStatus?.roleHeld ? "connected" : "offline"}`} />
-              <div><strong>{androidCallStatus?.roleHeld ? "Android call-redirection access granted" : "Android call-redirection access not enabled"}</strong>
-                <p>{androidCallStatus?.supported === false ? "This feature requires Android 10 or newer." : "This permission lets Android notify VaaniSetu about outgoing calls. It does not replace your Phone app."}</p>
+            <button type="button" className="swap-button" onClick={saveAndroidCallLanguages} disabled={audioProbeBusy || languageCode === targetLanguageCode}>Save language direction</button>
+            <div className="audio-probe-panel">
+              <div className="call-status-panel"><span className={`status-dot ${audioProbeStatus?.state === "recording" ? "connected" : "offline"}`} /><div><strong>Microphone test: {audioProbeStatus?.state || "not started"}</strong><p>{audioProbeStatus?.error || "No audio is uploaded or saved. Only signal levels and Android routing metadata are recorded locally."}</p></div></div>
+              <div className="probe-metrics">
+                <div><small>MIC RMS</small><strong>{audioProbeStatus?.rms != null ? (audioProbeStatus.rms * 100).toFixed(2) + "%" : "—"}</strong></div>
+                <div><small>PEAK</small><strong>{audioProbeStatus?.peak != null ? (audioProbeStatus.peak * 100).toFixed(1) + "%" : "—"}</strong></div>
+                <div><small>AUDIO MODE</small><strong>{audioProbeStatus?.audioMode === 2 ? "In call" : audioProbeStatus?.audioMode === 3 ? "Communication" : audioProbeStatus?.audioMode === 0 ? "Normal" : "Unknown"}</strong></div>
+                <div><small>SILENCED</small><strong>{audioProbeStatus?.clientSilenced == null ? "Unknown" : audioProbeStatus.clientSilenced ? "Yes" : "No"}</strong></div>
+                <div><small>SPEAKER</small><strong>{audioProbeStatus?.speakerphoneOn == null ? "Unknown" : audioProbeStatus.speakerphoneOn ? "On" : "Off"}</strong></div>
+                <div><small>RECORDERS</small><strong>{audioProbeStatus?.activeRecordingCount ?? "—"}</strong></div>
               </div>
+              <p className="call-footnote">Audio route: {audioProbeStatus?.communicationDevice || "not reported"} · Updated: {audioProbeStatus?.updatedAt ? new Date(audioProbeStatus.updatedAt).toLocaleTimeString() : "—"}</p>
+              <button type="button" className="record-button" onClick={startAudioProbe} disabled={audioProbeBusy || audioProbeStatus?.state === "recording"}>{audioProbeBusy ? "Please wait…" : "1. Start microphone test"}</button>
+              <button type="button" className="swap-button" onClick={openPhoneDialer} disabled={audioProbeBusy || audioProbeStatus?.state !== "recording"}>2. Open normal Phone app</button>
+              <button type="button" className="swap-button" onClick={refreshAudioProbeStatus} disabled={audioProbeBusy}>Refresh readings</button>
+              <button type="button" className="swap-button danger-button" onClick={stopAudioProbe} disabled={audioProbeBusy || audioProbeStatus?.state !== "recording"}>Stop microphone test</button>
+              <p className="call-footnote">Test steps: start the probe here, open Phone, call someone you can coordinate with, enable speakerphone, speak in both languages, then return here and refresh. A live mic meter does not yet prove that translated audio can be sent to the other caller.</p>
             </div>
-            <button type="button" className="record-button" onClick={requestAndroidCallRole} disabled={androidCallBusy || androidCallStatus?.roleHeld || androidCallStatus?.supported === false}>
-              {androidCallBusy ? "Please wait…" : androidCallStatus?.roleHeld ? "Android access enabled" : "Enable Android call integration"}
-            </button>
-            <div className="call-status-panel">
-              <span className={`status-dot ${androidCallStatus?.lastInvocationAt ? "connected" : "offline"}`} />
-              <div>
-                <strong>{androidCallStatus?.lastInvocationAt ? "Android invoked VaaniSetu for an outgoing call" : "Outgoing-call interception not yet observed"}</strong>
-                <p>{androidCallStatus?.lastInvocationAt ? `Last event: ${new Date(androidCallStatus.lastInvocationAt).toLocaleString()}. The call was passed through unchanged.` : "After placing a normal, non-emergency call, return here and refresh this diagnostic."}</p>
-              </div>
-            </div>
-            <button type="button" className="swap-button" onClick={refreshAndroidCallStatus} disabled={androidCallBusy}>Refresh Android call diagnostics</button>
-            <p className="call-footnote">Safety: this diagnostic stores only the event time and decision, never the dialled number. Calls always proceed normally; translated routing remains unavailable until the Exotel two-way gateway is verified and implemented. This does not add a VaaniSetu button to the Phone dialler.</p>
-          </section>}
-          {!window.Capacitor?.isNativePlatform?.() && <div className="call-status-panel"><span className="status-dot offline" /><div><strong>Android app required</strong><p>Install the VaaniSetu Android app to configure Android call-redirection access. The current integration requires Android 10 or newer.</p></div></div>}
+          </section> : <div className="call-status-panel"><span className="status-dot offline" /><div><strong>Install the Android app to run this test</strong><p>The local microphone probe uses Android's native audio APIs.</p></div></div>}
           {notice && <div className="notice" role="status"><p>{notice}</p></div>}
           <div className="api-config"><label className="select-label" htmlFor="backend-url">Translation backend URL</label><input id="backend-url" className="phone-input" type="url" inputMode="url" placeholder="https://your-backend.example.com" value={apiBaseDraft} onChange={(event) => setApiBaseDraft(event.target.value)} /><button type="button" className="swap-button" onClick={saveApiBase}>Save backend address</button><p className="call-footnote">Use the deployed HTTPS API address. Do not enter API keys here.</p></div>
-          <div className="call-status-panel"><span className="status-dot offline" /><div><strong>Waiting for Exotel technical enablement</strong><p>{callStatus?.note || "No calls are redirected or placed. Exotel gateway routing remains disabled until the two-way audio bridge is verified."}</p></div></div>
-          <p className="call-footnote">Your normal Phone app remains in place. This build only requests Android's call-redirection permission and saves your language preference; it does not yet translate cellular calls.</p>
+          <p className="call-footnote">Your regular Phone app remains your dialler. This build does not intercept, record, redirect, or modify the cellular call itself. It only measures microphone and routing diagnostics locally.</p>
         </section>
       </section>}
       <footer><span>VaaniSetu · Android-ready prototype</span><span>22 languages for recognition and translation · 11 for generated voice</span></footer>
@@ -386,5 +403,5 @@ function AppContent() {
 
 
 export default function App() {
-  return <AuthGate><AppContent /></AuthGate>;
+  return <AuthGate>{(user) => <AppContent key={user.uid} />}</AuthGate>;
 }

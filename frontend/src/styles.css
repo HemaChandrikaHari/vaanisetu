@@ -172,3 +172,14 @@ footer { width: min(1040px,calc(100% - 48px)); margin: 0 auto; padding: 22px 0; 
   .mobile-tabs button { gap: 3px; font-size: 10px; }
   .room-code { font-size: 21px; }
 }
+
+
+/* One-phone local audio feasibility probe */
+.audio-probe-panel { margin-top: 18px; padding: 15px; border: 1px solid rgba(167,139,250,.22); border-radius: 13px; background: rgba(167,139,250,.045); }
+.probe-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 14px; }
+.probe-metrics > div { display: grid; gap: 5px; padding: 11px; border: 1px solid rgba(255,255,255,.08); border-radius: 9px; background: rgba(255,255,255,.025); }
+.probe-metrics small { color: #8792a8; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+.probe-metrics strong { color: #e9e2ff; font-size: 15px; font-variant-numeric: tabular-nums; }
+.audio-probe-panel .record-button { margin-top: 14px; }
+.audio-probe-panel .swap-button { width: 100%; }
+@media (min-width: 520px) { .probe-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

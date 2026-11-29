@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import { Capacitor } from "@capacitor/core";
 
@@ -39,7 +39,10 @@ export default function AuthGate({ children }) {
       .finally(() => { if (active) setChecking(false); });
     FirebaseAuthentication.addListener("authStateChange", (event) => {
       if (active) setUser(event.user || null);
-    }).then((listener) => { authListener = listener; }).catch(() => {});
+    }).then((listener) => {
+      if (active) authListener = listener;
+      else return listener.remove();
+    }).catch(() => {});
     return () => { active = false; authListener?.remove(); };
   }, []);
 
@@ -120,7 +123,7 @@ export default function AuthGate({ children }) {
 
   if (user?.email && user.emailVerified) {
     const contactPhone = user.phoneNumber || savedPhone(user.uid);
-    return <div className="app-auth-wrap"><div className="account-strip"><span className="account-avatar">{(user.displayName || user.email || "V").slice(0, 1).toUpperCase()}</span><span className="account-copy"><strong>{user.displayName || "VaaniSetu user"}</strong><small>{contactPhone || user.email}</small></span><button type="button" className="account-signout" onClick={signOut}>Sign out</button></div>{children}</div>;
+    return <div className="app-auth-wrap"><div className="account-strip"><span className="account-avatar">{(user.displayName || user.email || "V").slice(0, 1).toUpperCase()}</span><span className="account-copy"><strong>{user.displayName || "VaaniSetu user"}</strong><small>{contactPhone || user.email}</small></span><button type="button" className="account-signout" onClick={signOut}>Sign out</button></div>{children(user)}</div>;
   }
 
   if (!isNative) return <main className="auth-shell"><section className="auth-card"><div className="auth-brand-mark">VS</div><p className="auth-eyebrow">VOICE CONNECTS INDIA</p><h1>Welcome to VaaniSetu</h1><p>Email verification and secure sign-in are available in the Android app. Open the installed APK to create your account or sign in.</p></section></main>;

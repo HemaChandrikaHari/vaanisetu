@@ -75,3 +75,41 @@ jobs:
           name: vaanisetu-android-debug
           path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start credential-free Compose stack
+        run: docker compose up --build --wait --wait-timeout 90
+      - name: Check the landing page, API proxy and safety defaults
+        run: |
+          python3 - <<'PY'
+          import json
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          base = "http://127.0.0.1:8080"
+
+          def get(path):
+              with urlopen(base + path, timeout=10) as response:
+                  return response.read()
+
+          assert b'id="root"' in get("/")
+          health = json.loads(get("/health"))
+          assert health["status"] == "ok" and health["mode"] == "demo"
+          assert health["sarvam_configured"] is False
+          assert json.loads(get("/api/languages"))["languages"]
+          provider = json.loads(get("/api/calls/provider-status"))
+          assert provider["outbound_calls_enabled"] is False
+          assert provider["credentials_configured"] is False
+          try:
+              with urlopen(Request(base + "/api/conversation/rooms", method="POST"), timeout=10):
+                  raise AssertionError("Anonymous room creation succeeded")
+          except HTTPError as error:
+              assert error.code == 401, error.code
+          PY
+      - name: Stop Compose stack
+        if: always()
+        run: docker compose down

@@ -106,7 +106,7 @@ async def conversation_signalling(websocket: WebSocket, room_code: str):
 
     await websocket.accept()
     uid = None
-    role = None
+    joined = False
     try:
         auth_message = await asyncio.wait_for(websocket.receive_json(), timeout=10)
         if not isinstance(auth_message, dict) or auth_message.get("type") != "auth":
@@ -135,6 +135,7 @@ async def conversation_signalling(websocket: WebSocket, room_code: str):
             room["tickets"].pop(ticket, None)
             role = "A" if not room["participants"] else "B"
             room["participants"][uid] = {"websocket": websocket, "role": role}
+            joined = True
             peer_present = len(room["participants"]) == 2
 
         await websocket.send_json({
@@ -179,7 +180,7 @@ async def conversation_signalling(websocket: WebSocket, room_code: str):
         # Log server-side diagnostics without logging tickets, SDP, or audio.
         logger.exception("Conversation signalling failed")
     finally:
-        if uid:
+        if joined:
             async with ROOMS_LOCK:
                 room = ROOMS.get(code)
                 if room:

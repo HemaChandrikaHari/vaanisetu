@@ -2,21 +2,25 @@ import { useEffect, useRef, useState } from "react";
 
 const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
+function roomApiBase(apiBase) {
+  const url = new URL(apiBase, window.location.href);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
+    throw new Error("Set a trusted HTTPS backend URL before opening a voice room.");
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error("Enter a backend URL without credentials, query parameters or a fragment.");
+  }
+  return url.href.replace(/\/+$/, "");
+}
+
 function websocketUrl(apiBase, roomCode) {
-  const url = new URL(apiBase);
+  const url = new URL(apiBase + `/api/conversation/ws/${encodeURIComponent(roomCode)}`);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  url.pathname = `/api/conversation/ws/${encodeURIComponent(roomCode)}`;
-  url.search = "";
   return url.toString();
 }
 
-async function authHeaders() {
-  const { token } = await FirebaseAuthentication.getIdToken({ forceRefresh: true });
-  if (!token) throw new Error("Please sign in again.");
-  return { Authorization: `Bearer ${token}` };
-}
-
-export default function ConversationRoom({ apiBase }) {
+export default function ConversationRoom({ apiBase, authHeaders }) {
   const [roomCode, setRoomCode] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [status, setStatus] = useState("Not connected");
@@ -33,13 +37,13 @@ export default function ConversationRoom({ apiBase }) {
   const localStreamRef = useRef(null);
   const remoteAudioRef = useRef(null);
   const pendingIceRef = useRef([]);
+  const requestRef = useRef(null);
 
-  useEffect(() => () => cleanup(false), []);
+  useEffect(() => () => releaseRoom(), []);
 
-  function cleanup(sendHangup = true) {
-    if (sendHangup && socketRef.current?.readyState === WebSocket.OPEN) {
-      socketRef.current.send(JSON.stringify({ type: "hangup" }));
-    }
+  function releaseRoom() {
+    requestRef.current?.abort();
+    requestRef.current = null;
     window.clearInterval(heartbeatRef.current);
     heartbeatRef.current = null;
     socketRef.current?.close();
@@ -50,13 +54,21 @@ export default function ConversationRoom({ apiBase }) {
     localStreamRef.current = null;
     if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
     pendingIceRef.current = [];
+  }
+
+  function cleanup(sendHangup = true) {
+    if (sendHangup && socketRef.current?.readyState === WebSocket.OPEN) {
+      socketRef.current.send(JSON.stringify({ type: "hangup" }));
+    }
+    releaseRoom();
     setConnected(false);
     setMicReady(false);
+    setMuted(false);
     setRole("");
     setStatus("Not connected");
   }
 
-  async function prepareMicrophone() {
+  async function prepareMicrophone(signal) {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Microphone access requires a supported browser and a secure HTTPS connection.");
     }
@@ -64,13 +76,16 @@ export default function ConversationRoom({ apiBase }) {
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: false,
     });
+    if (signal.aborted) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
     localStreamRef.current = stream;
     setMicReady(true);
-    return stream;
   }
 
-  async function sendSignal(type, payload) {
-    if (socketRef.current?.readyState === WebSocket.OPEN) {
+  function sendSignal(pc, type, payload) {
+    if (peerRef.current === pc && socketRef.current?.readyState === WebSocket.OPEN) {
       socketRef.current.send(JSON.stringify({ type, payload }));
     }
   }
@@ -92,6 +107,7 @@ export default function ConversationRoom({ apiBase }) {
       pc.addTrack(track, localStreamRef.current);
     }
     pc.ontrack = (event) => {
+      if (peerRef.current !== pc) return;
       const audio = remoteAudioRef.current;
       if (audio && event.streams?.[0]) {
         audio.srcObject = event.streams[0];
@@ -99,9 +115,10 @@ export default function ConversationRoom({ apiBase }) {
       }
     };
     pc.onicecandidate = (event) => {
-      if (event.candidate) sendSignal("ice", event.candidate.toJSON());
+      if (event.candidate) sendSignal(pc, "ice", event.candidate.toJSON());
     };
     pc.onconnectionstatechange = () => {
+      if (peerRef.current !== pc) return;
       if (pc.connectionState === "connected") {
         setConnected(true);
         setStatus("Voice connection established");
@@ -122,7 +139,7 @@ export default function ConversationRoom({ apiBase }) {
       if (pc.signalingState === "stable") {
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
-        await sendSignal("offer", pc.localDescription);
+        sendSignal(pc, "offer", pc.localDescription);
       }
     } else if (message.type === "offer") {
       const pc = await createPeerConnection();
@@ -130,7 +147,7 @@ export default function ConversationRoom({ apiBase }) {
       await applyPendingIce();
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      await sendSignal("answer", pc.localDescription);
+      sendSignal(pc, "answer", pc.localDescription);
     } else if (message.type === "answer") {
       const pc = await createPeerConnection();
       await pc.setRemoteDescription(message.payload);
@@ -143,36 +160,41 @@ export default function ConversationRoom({ apiBase }) {
         pendingIceRef.current.push(candidate);
       }
     } else if (message.type === "peer_left" || message.type === "hangup") {
-      peerRef.current?.close();
-      peerRef.current = null;
-      setConnected(false);
+      cleanup(false);
       setStatus("The other participant left the room.");
     }
   }
 
-  async function connectToRoom(code) {
+  async function connectToRoom(code, request = new AbortController()) {
     if (!consent) {
       setError("Please confirm that both people agree to this live voice connection.");
       return;
     }
     setBusy(true);
     setError("");
-    cleanup(false);
+    requestRef.current = request;
+    const { signal } = request;
     try {
       const normalized = code.trim().toUpperCase();
       if (!/^[A-HJ-NP-Z2-9]{8}$/.test(normalized)) throw new Error("Enter the 8-character room code.");
-      const stream = await prepareMicrophone();
-      const ticketResponse = await fetch(apiBase + "/api/conversation/rooms/" + encodeURIComponent(normalized) + "/ticket", {
+      const base = roomApiBase(apiBase);
+      const ticketResponse = await fetch(base + "/api/conversation/rooms/" + encodeURIComponent(normalized) + "/ticket", {
         method: "POST",
         headers: await authHeaders(),
+        redirect: "error",
+        signal,
       });
       const ticketData = await ticketResponse.json().catch(() => ({}));
+      if (signal.aborted) return;
       if (!ticketResponse.ok || !ticketData.ticket) throw new Error(ticketData.detail || "Could not authorise entry to this room.");
+      await prepareMicrophone(signal);
+      if (signal.aborted) return;
       setRoomCode(normalized);
       setStatus("Authenticating and joining room…");
-      const socket = new WebSocket(websocketUrl(apiBase, normalized));
+      const socket = new WebSocket(websocketUrl(base, normalized));
       socketRef.current = socket;
       socket.onopen = () => {
+        if (socketRef.current !== socket) return;
         socket.send(JSON.stringify({ type: "auth", ticket: ticketData.ticket }));
         window.clearInterval(heartbeatRef.current);
         heartbeatRef.current = window.setInterval(() => {
@@ -180,51 +202,59 @@ export default function ConversationRoom({ apiBase }) {
         }, 25000);
       };
       socket.onmessage = async (event) => {
+        if (socketRef.current !== socket) return;
         let message;
         try { message = JSON.parse(event.data); } catch { return; }
         if (message.type === "joined") {
           setRole(message.role);
           setStatus(message.peer_present ? "Both phones joined. Negotiating audio…" : "Room ready. Waiting for the other phone…");
-          if (message.peer_present && message.role === "A") {
-            await createPeerConnection();
-          }
         } else {
           try { await handleSignal(message); } catch (signalError) {
+            if (socketRef.current !== socket) return;
+            cleanup(false);
             setError(signalError.message || "Could not establish the voice connection.");
             setStatus("Connection failed");
           }
         }
       };
-      socket.onerror = () => setError("Could not reach the signalling server. Confirm the backend is deployed with the latest version.");
+      socket.onerror = () => {
+        if (socketRef.current === socket) setError("Could not reach the signalling server.");
+      };
       socket.onclose = () => {
         if (socketRef.current === socket) {
-          window.clearInterval(heartbeatRef.current);
-          setConnected(false);
+          cleanup(false);
           setStatus("Disconnected from the room.");
         }
       };
       setStatus("Connecting to room…");
     } catch (connectError) {
-      localStreamRef.current?.getTracks().forEach((track) => track.stop());
-      localStreamRef.current = null;
-      setMicReady(false);
+      if (signal.aborted) return;
+      cleanup(false);
+      setRoomCode("");
       setError(connectError.message || "Could not join the room.");
-      setStatus("Not connected");
-    } finally {
       setBusy(false);
+    } finally {
+      if (!signal.aborted) setBusy(false);
     }
   }
 
   async function createRoom() {
+    const request = new AbortController();
+    requestRef.current = request;
+    const { signal } = request;
     setBusy(true);
     setError("");
     try {
+      const base = roomApiBase(apiBase);
       const headers = await authHeaders();
-      const response = await fetch(`${apiBase}/api/conversation/rooms`, { method: "POST", headers });
+      const response = await fetch(`${base}/api/conversation/rooms`, { method: "POST", headers, redirect: "error", signal });
       const data = await response.json().catch(() => ({}));
+      if (signal.aborted) return;
       if (!response.ok) throw new Error(data.detail || "Could not create a room.");
-      await connectToRoom(data.room_code);
+      await connectToRoom(data.room_code, request);
     } catch (createError) {
+      if (signal.aborted) return;
+      cleanup(false);
       setError(createError.message || "Could not create a room.");
       setBusy(false);
     }
