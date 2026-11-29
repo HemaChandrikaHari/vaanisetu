@@ -19,7 +19,7 @@ async function authHeaders() {
 
 export default function ConversationRoom({ apiBase }) {
   const [roomCode, setRoomCode] = useState("");
-  const [joinCode, setJoinCode] = useState("");
+  const [joinCode, setJoinCode] = useState(() => (new URLSearchParams(window.location.search).get("room") || "").toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, "").slice(0, 8));
   const [status, setStatus] = useState("Not connected");
   const [role, setRole] = useState("");
   const [connected, setConnected] = useState(false);
@@ -247,8 +247,11 @@ export default function ConversationRoom({ apiBase }) {
 
   async function copyCode() {
     try {
-      await navigator.clipboard.writeText(roomCode);
-      setStatus("Room code copied. Share it privately with the other person.");
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", roomCode);
+      url.hash = "";
+      await navigator.clipboard.writeText(url.toString());
+      setStatus("Invitation link copied. Share it privately with the other person.");
     } catch {
       setStatus("Share this room code privately with the other person.");
     }
@@ -270,7 +273,7 @@ export default function ConversationRoom({ apiBase }) {
       </div>}
       {roomCode && <div className="room-live">
         <span className="field-label">ROOM CODE · SHARE PRIVATELY</span>
-        <div className="room-code">{roomCode}<button className="swap-button" type="button" onClick={copyCode}>Copy</button></div>
+        <div className="room-code">{roomCode}<button className="swap-button" type="button" onClick={copyCode}>Copy invite link</button></div>
         <div className="call-status-panel"><span className={connected ? "status-dot connected" : "status-dot"} /><div><strong>{status}</strong><p>{role ? `You joined as participant ${role}.` : "Preparing your microphone and secure connection."} {micReady ? "Microphone permission is active." : ""}</p></div></div>
         <audio ref={remoteAudioRef} className="remote-audio" autoPlay playsInline controls />
         <div className="voice-room-controls">
