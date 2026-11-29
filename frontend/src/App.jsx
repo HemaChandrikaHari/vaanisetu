@@ -34,7 +34,7 @@ function AppContent() {
   const [audioUrl, setAudioUrl] = useState("");
   const [translatedAudioUrl, setTranslatedAudioUrl] = useState("");
   const [privacyConsent, setPrivacyConsent] = useState(false);
-  const [activeTab, setActiveTab] = useState("translate");
+  const [activeTab, setActiveTab] = useState(() => /^[A-HJ-NP-Z2-9]{8}$/.test((new URLSearchParams(window.location.search).get("room") || "").toUpperCase()) ? "conversation" : "translate");
   const [callStatus, setCallStatus] = useState(null);
   const [androidCallStatus, setAndroidCallStatus] = useState(null);
   const [androidCallBusy, setAndroidCallBusy] = useState(false);
