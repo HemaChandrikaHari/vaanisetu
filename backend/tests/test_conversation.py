@@ -52,13 +52,19 @@ class ConversationTests(unittest.TestCase):
                     guest.send_json({"type": "auth", "ticket": guest_ticket})
                     self.assertEqual(guest.receive_json()["role"], "B")
                     self.assertEqual(host.receive_json(), {"type": "peer_joined"})
-                    for sender, recipient, kind in (
-                        (host, guest, "offer"),
-                        (guest, host, "answer"),
-                        (guest, host, "ice"),
-                        (host, guest, "hangup"),
+                    offer = {"type": "offer", "sdp": "v=0\r\n"}
+                    answer = {"type": "answer", "sdp": "v=0\r\n"}
+                    ice = {"candidate": "candidate:1", "sdpMid": "0", "sdpMLineIndex": 0}
+                    host.send_json({"type": "heartbeat"})
+                    for sender, recipient, kind, payload in (
+                        (host, guest, "ice", ice),
+                        (host, guest, "offer", offer),
+                        (host, guest, "offer", offer),
+                        (guest, host, "answer", answer),
+                        (guest, host, "ice", ice),
+                        (host, guest, "hangup", None),
                     ):
-                        signal = {"type": kind, "payload": {"fixture": kind}}
+                        signal = {"type": kind, "payload": payload}
                         sender.send_json(signal)
                         self.assertEqual(recipient.receive_json(), signal)
                 self.assertEqual(host.receive_json(), {"type": "peer_left"})

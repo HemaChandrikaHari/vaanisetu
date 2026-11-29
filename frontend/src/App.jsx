@@ -11,8 +11,8 @@ const CallRedirection = registerPlugin("CallRedirection");
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 const MAX_RECORDING_SECONDS = 25;
 
-async function firebaseAuthHeaders(extra = {}) {
-  const { token } = await FirebaseAuthentication.getIdToken({ forceRefresh: true });
+async function firebaseAuthHeaders(extra = {}, { forceRefresh = true } = {}) {
+  const { token } = await FirebaseAuthentication.getIdToken({ forceRefresh });
   if (!token) throw new Error("Please sign in to VaaniSetu again.");
   return { ...extra, Authorization: `Bearer ${token}` };
 }
@@ -315,7 +315,7 @@ function AppContent() {
         <button type="button" className={activeTab === "room" ? "active" : ""} onClick={() => setActiveTab("room")}>Voice room</button>
         <button type="button" className={activeTab === "call" ? "active" : ""} onClick={() => setActiveTab("call")}><span>☎</span> One-phone test</button>
       </nav>
-      {activeTab === "room" ? <ConversationRoom key={apiBase} apiBase={apiBase} authHeaders={firebaseAuthHeaders} /> : activeTab === "history" ? <ConversationHistory /> : activeTab === "translate" ? <section className="hero">
+      {activeTab === "room" ? <ConversationRoom key={apiBase} apiBase={apiBase} authHeaders={firebaseAuthHeaders} liveReady={liveReady} /> : activeTab === "history" ? <ConversationHistory /> : activeTab === "translate" ? <section className="hero">
         <p className="eyebrow">VOICE-FIRST COMMUNICATION</p>
         <h1>Speak freely.<br /><span>Understand each other.</span></h1>
         <p className="intro">Speak in your language. VaaniSetu recognises your words, translates them and speaks them in another Indian language.</p>

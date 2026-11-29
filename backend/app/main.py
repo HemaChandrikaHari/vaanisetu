@@ -10,7 +10,9 @@ from app.telephony import router as telephony_router
 from app.media_bridge import router as media_bridge_router
 from app.conversation import router as conversation_router
 
-app = FastAPI(title="VaaniSetu API", description="Backend for multilingual Indian-language voice translation.", version="0.3.0")
+from app.sarvam_http import sarvam_lifespan
+
+app = FastAPI(lifespan=sarvam_lifespan, title="VaaniSetu API", description="Backend for multilingual Indian-language voice translation.", version="0.3.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(set(settings.frontend_origins) | {"https://localhost", "capacitor://localhost"}),

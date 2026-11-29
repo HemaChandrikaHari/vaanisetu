@@ -1,6 +1,7 @@
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.sarvam_http import post_sarvam
 from app.firebase_auth import require_firebase_user
 from pydantic import BaseModel, Field
 
@@ -18,7 +19,7 @@ class TranslationRequest(BaseModel):
 
 
 @router.post("/translate")
-async def translate_text(payload: TranslationRequest, current_user: dict = Depends(require_firebase_user)):
+async def translate_text(request: Request, payload: TranslationRequest, current_user: dict = Depends(require_firebase_user)):
     if payload.source_language_code not in LANGUAGE_CODES or payload.target_language_code not in LANGUAGE_CODES:
         raise HTTPException(status_code=400, detail="Unsupported language code. Use GET /api/languages.")
     if payload.source_language_code == payload.target_language_code:
@@ -37,8 +38,10 @@ async def translate_text(payload: TranslationRequest, current_user: dict = Depen
         "mode": "formal",
     }
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=15.0)) as client:
-            response = await client.post(SARVAM_TRANSLATE_URL, headers=headers, json=body)
+        response = await post_sarvam(
+            request, "translation", SARVAM_TRANSLATE_URL, headers=headers, json=body,
+            timeout=httpx.Timeout(45.0, connect=15.0),
+        )
         if response.is_error:
             raise HTTPException(status_code=502, detail=f"Translation provider returned HTTP {response.status_code}.")
         result = response.json()

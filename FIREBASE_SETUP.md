@@ -28,6 +28,8 @@ frontend/android/app/google-services.json
 
 Do not rename the file or put it in the frontend root. It is intentionally excluded from Git. Do not paste its contents into chat.
 
+The public CI debug APK builds without this file and displays “Sign-in unavailable” on launch. To test account creation and email verification, build the APK locally with the Android Firebase configuration in place.
+
 ## 4. Authentication providers
 
 In Firebase Console > Authentication > Sign-in method, enable **Email/Password**. The app creates an email/password account and sends Firebase's built-in email verification link. The user must verify the address before protected VaaniSetu APIs will accept the Firebase ID token.

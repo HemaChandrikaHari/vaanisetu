@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
+import { ROOM_CHANNEL, ROOM_LANGUAGES } from "./roomTranslation.js";
+import { createRoomSession } from "./roomSession.js";
+import { createRoomSignaling } from "./roomSignaling.js";
+
 const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
 function roomApiBase(apiBase) {
@@ -20,7 +24,7 @@ function websocketUrl(apiBase, roomCode) {
   return url.toString();
 }
 
-export default function ConversationRoom({ apiBase, authHeaders }) {
+export default function ConversationRoom({ apiBase, authHeaders, liveReady }) {
   const [roomCode, setRoomCode] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [status, setStatus] = useState("Not connected");
@@ -31,37 +35,69 @@ export default function ConversationRoom({ apiBase, authHeaders }) {
   const [error, setError] = useState("");
   const [micReady, setMicReady] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [mode, setMode] = useState("original");
+  const [language, setLanguage] = useState("te-IN");
+  const [route, setRoute] = useState(null);
+  const [turnState, setTurnState] = useState("");
+  const [autoState, setAutoState] = useState("off");
+  const [autoConsent, setAutoConsent] = useState(false);
+  const sessionRef = useRef(null);
+  const translatedAudioRef = useRef(null);
   const socketRef = useRef(null);
+  const channelTimerRef = useRef(null);
   const heartbeatRef = useRef(null);
   const peerRef = useRef(null);
   const localStreamRef = useRef(null);
   const remoteAudioRef = useRef(null);
-  const pendingIceRef = useRef([]);
+  const disconnectTimerRef = useRef(null);
   const requestRef = useRef(null);
 
   useEffect(() => () => releaseRoom(), []);
 
   function releaseRoom() {
-    requestRef.current?.abort();
+    const request = requestRef.current;
+    const session = sessionRef.current;
+    const socket = socketRef.current;
+    const peer = peerRef.current;
+    const stream = localStreamRef.current;
+
+    // Invalidate ownership before aborting or closing anything that can fire callbacks.
     requestRef.current = null;
+    sessionRef.current = null;
+    socketRef.current = null;
+    peerRef.current = null;
+    localStreamRef.current = null;
+    window.clearTimeout(disconnectTimerRef.current);
+    disconnectTimerRef.current = null;
+    if (socket) socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+    if (peer) peer.ontrack = peer.ondatachannel = peer.onicecandidate = peer.onconnectionstatechange = peer.oniceconnectionstatechange = null;
+
     window.clearInterval(heartbeatRef.current);
     heartbeatRef.current = null;
-    socketRef.current?.close();
-    socketRef.current = null;
-    peerRef.current?.close();
-    peerRef.current = null;
-    localStreamRef.current?.getTracks().forEach((track) => track.stop());
-    localStreamRef.current = null;
+    window.clearTimeout(channelTimerRef.current);
+    channelTimerRef.current = null;
+    request?.abort();
+    session?.close();
+    socket?.close();
+    peer?.close();
+    stream?.getTracks().forEach((track) => track.stop());
     if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
-    pendingIceRef.current = [];
   }
 
   function cleanup(sendHangup = true) {
     if (sendHangup && socketRef.current?.readyState === WebSocket.OPEN) {
-      socketRef.current.send(JSON.stringify({ type: "hangup" }));
+      try { socketRef.current.send(JSON.stringify({ type: "hangup" })); } catch { /* connection closed */ }
     }
     releaseRoom();
+    setBusy(false);
+    setError("");
     setConnected(false);
+    setRoute(null);
+    setTurnState("");
+    setAutoState("off");
+    setAutoConsent(false);
+    setRoomCode("");
+    setConsent(false);
     setMicReady(false);
     setMuted(false);
     setRole("");
@@ -90,84 +126,106 @@ export default function ConversationRoom({ apiBase, authHeaders }) {
     }
   }
 
-  async function applyPendingIce() {
-    const pc = peerRef.current;
-    if (!pc?.remoteDescription) return;
-    const pending = pendingIceRef.current.splice(0);
-    for (const candidate of pending) {
-      try { await pc.addIceCandidate(candidate); } catch { /* stale ICE candidate */ }
-    }
-  }
-
-  async function createPeerConnection() {
+  function createPeerConnection(offerer, request, base, publishIce) {
     if (peerRef.current) return peerRef.current;
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     peerRef.current = pc;
-    for (const track of localStreamRef.current?.getTracks() || []) {
-      pc.addTrack(track, localStreamRef.current);
-    }
-    pc.ontrack = (event) => {
-      if (peerRef.current !== pc) return;
-      const audio = remoteAudioRef.current;
-      if (audio && event.streams?.[0]) {
-        audio.srcObject = event.streams[0];
-        audio.play().catch(() => setStatus("Tap Play on the audio control to hear the other participant."));
+    const stream = localStreamRef.current;
+    const translated = mode === "translated";
+    const audio = remoteAudioRef.current;
+    const isCurrent = () => requestRef.current === request && peerRef.current === pc;
+    if (!translated) {
+      for (const track of stream.getAudioTracks()) {
+        track.enabled = false;
+        pc.addTrack(track, stream);
       }
-    };
+      audio.muted = true;
+      pc.ontrack = (event) => {
+        if (!isCurrent() || !event.streams?.[0]) return;
+        audio.srcObject = event.streams[0];
+        audio.play().catch(() => {
+          if (isCurrent()) setStatus("Tap Play on the audio control to hear the other participant.");
+        });
+      };
+    }
+    function attachChannel(channel) {
+      if (!isCurrent() || channel.label !== ROOM_CHANNEL || sessionRef.current) {
+        channel.close();
+        return;
+      }
+      window.clearTimeout(channelTimerRef.current);
+      const session = createRoomSession({
+        channel, stream, authHeaders, base,
+        local: { mode, language, consent },
+        audio: translatedAudioRef.current,
+        onReady: (negotiatedRoute) => {
+          if (!ownsSession()) return;
+          setConnected(true);
+          setRoute(negotiatedRoute);
+          setStatus(translated ? "Translated room ready" : "Voice connection established");
+          if (!translated) {
+            for (const track of stream.getAudioTracks()) track.enabled = true;
+            audio.muted = false;
+            audio.play().catch(() => {
+              if (ownsSession()) setStatus("Tap Play on the audio control to hear the other participant.");
+            });
+          }
+        },
+        onState: (state) => { if (ownsSession()) setTurnState(state); },
+        onAutoState: (state) => { if (ownsSession()) setAutoState(state); },
+        onError: (message) => { if (ownsSession()) setError(message); },
+        onFatal: (message) => {
+          if (!ownsSession()) return;
+          cleanup(false);
+          setStatus("Room closed");
+          setError(message);
+        },
+      });
+      sessionRef.current = session;
+      function ownsSession() {
+        return isCurrent() && sessionRef.current === session;
+      }
+    }
+    pc.ondatachannel = (event) => attachChannel(event.channel);
+    if (offerer) {
+      attachChannel(pc.createDataChannel(ROOM_CHANNEL));
+    } else {
+      channelTimerRef.current = window.setTimeout(() => {
+        if (!isCurrent()) return;
+        cleanup(false);
+        setError("Room negotiation timed out. Use the current app on both phones.");
+      }, 20_000);
+    }
     pc.onicecandidate = (event) => {
-      if (event.candidate) sendSignal(pc, "ice", event.candidate.toJSON());
+      if (!isCurrent() || !event.candidate) return;
+      const { candidate, sdpMid, sdpMLineIndex, usernameFragment } = event.candidate;
+      publishIce({ candidate, sdpMid, sdpMLineIndex, usernameFragment });
     };
     pc.onconnectionstatechange = () => {
-      if (peerRef.current !== pc) return;
-      if (pc.connectionState === "connected") {
-        setConnected(true);
-        setStatus("Voice connection established");
-      } else if (["failed", "disconnected"].includes(pc.connectionState)) {
-        setConnected(false);
-        setStatus("Connection interrupted. Try leaving and joining again.");
-      } else if (pc.connectionState === "connecting") {
-        setStatus("Connecting the two phones…");
+      if (!isCurrent()) return;
+      const state = pc.connectionState || pc.iceConnectionState;
+      window.clearTimeout(disconnectTimerRef.current);
+      disconnectTimerRef.current = null;
+      function interrupted() {
+        if (!isCurrent()) return;
+        cleanup(false);
+        setError("Connection interrupted. Create or join a room again.");
+      }
+      if (state === "failed") interrupted();
+      else if (state === "disconnected") {
+        disconnectTimerRef.current = window.setTimeout(interrupted, 5000);
+      } else if (state === "connecting" || state === "checking") {
+        setStatus("Connecting the two phones?");
       }
     };
+    if (!pc.connectionState) pc.oniceconnectionstatechange = pc.onconnectionstatechange;
     return pc;
   }
 
-  async function handleSignal(message) {
-    if (message.type === "peer_joined") {
-      setStatus("Other participant joined. Connecting audio…");
-      const pc = await createPeerConnection();
-      if (pc.signalingState === "stable") {
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        sendSignal(pc, "offer", pc.localDescription);
-      }
-    } else if (message.type === "offer") {
-      const pc = await createPeerConnection();
-      await pc.setRemoteDescription(message.payload);
-      await applyPendingIce();
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      sendSignal(pc, "answer", pc.localDescription);
-    } else if (message.type === "answer") {
-      const pc = await createPeerConnection();
-      await pc.setRemoteDescription(message.payload);
-      await applyPendingIce();
-    } else if (message.type === "ice") {
-      const candidate = new RTCIceCandidate(message.payload);
-      if (peerRef.current?.remoteDescription) {
-        try { await peerRef.current.addIceCandidate(candidate); } catch { /* ignore stale candidate */ }
-      } else {
-        pendingIceRef.current.push(candidate);
-      }
-    } else if (message.type === "peer_left" || message.type === "hangup") {
-      cleanup(false);
-      setStatus("The other participant left the room.");
-    }
-  }
-
   async function connectToRoom(code, request = new AbortController()) {
-    if (!consent) {
-      setError("Please confirm that both people agree to this live voice connection.");
+    if (requestRef.current && requestRef.current !== request) return;
+    if (!consent || !modeAvailable) {
+      setError("Confirm consent and check that the selected mode is available.");
       return;
     }
     setBusy(true);
@@ -178,6 +236,8 @@ export default function ConversationRoom({ apiBase, authHeaders }) {
       const normalized = code.trim().toUpperCase();
       if (!/^[A-HJ-NP-Z2-9]{8}$/.test(normalized)) throw new Error("Enter the 8-character room code.");
       const base = roomApiBase(apiBase);
+      await prepareMicrophone(signal);
+      if (signal.aborted) return;
       const ticketResponse = await fetch(base + "/api/conversation/rooms/" + encodeURIComponent(normalized) + "/ticket", {
         method: "POST",
         headers: await authHeaders(),
@@ -187,8 +247,6 @@ export default function ConversationRoom({ apiBase, authHeaders }) {
       const ticketData = await ticketResponse.json().catch(() => ({}));
       if (signal.aborted) return;
       if (!ticketResponse.ok || !ticketData.ticket) throw new Error(ticketData.detail || "Could not authorise entry to this room.");
-      await prepareMicrophone(signal);
-      if (signal.aborted) return;
       setRoomCode(normalized);
       setStatus("Authenticating and joining room…");
       const socket = new WebSocket(websocketUrl(base, normalized));
@@ -198,47 +256,59 @@ export default function ConversationRoom({ apiBase, authHeaders }) {
         socket.send(JSON.stringify({ type: "auth", ticket: ticketData.ticket }));
         window.clearInterval(heartbeatRef.current);
         heartbeatRef.current = window.setInterval(() => {
-          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "heartbeat" }));
+          if (socketRef.current === socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "heartbeat" }));
+          }
         }, 25000);
       };
-      socket.onmessage = async (event) => {
+      const signaling = createRoomSignaling({
+        isCurrent: () => socketRef.current === socket && requestRef.current === request,
+        createPeer: (offerer) => createPeerConnection(offerer, request, base, signaling.localCandidate),
+        send: (type, payload) => sendSignal(peerRef.current, type, payload),
+        onNegotiating: () => setStatus("Connecting the two phones?"),
+        onFailure: (signalError) => {
+          cleanup(false);
+          setError(signalError.message || "Could not establish the voice connection.");
+          setStatus("Connection failed");
+        },
+      });
+      socket.onmessage = (event) => {
         if (socketRef.current !== socket) return;
         let message;
         try { message = JSON.parse(event.data); } catch { return; }
         if (message.type === "joined") {
+          signaling.setRole(message.role);
           setRole(message.role);
           setStatus(message.peer_present ? "Both phones joined. Negotiating audio…" : "Room ready. Waiting for the other phone…");
+        } else if (message.type === "peer_left" || message.type === "hangup") {
+          cleanup(false);
+          setStatus("The other participant left the room.");
         } else {
-          try { await handleSignal(message); } catch (signalError) {
-            if (socketRef.current !== socket) return;
-            cleanup(false);
-            setError(signalError.message || "Could not establish the voice connection.");
-            setStatus("Connection failed");
-          }
+          void signaling.receive(message);
         }
       };
       socket.onerror = () => {
         if (socketRef.current === socket) setError("Could not reach the signalling server.");
       };
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (socketRef.current === socket) {
           cleanup(false);
           setStatus("Disconnected from the room.");
+          if (event.reason) setError(event.reason);
         }
       };
       setStatus("Connecting to room…");
     } catch (connectError) {
       if (signal.aborted) return;
       cleanup(false);
-      setRoomCode("");
       setError(connectError.message || "Could not join the room.");
-      setBusy(false);
     } finally {
       if (!signal.aborted) setBusy(false);
     }
   }
 
   async function createRoom() {
+    if (requestRef.current || !consent || !modeAvailable) return;
     const request = new AbortController();
     requestRef.current = request;
     const { signal } = request;
@@ -256,58 +326,114 @@ export default function ConversationRoom({ apiBase, authHeaders }) {
       if (signal.aborted) return;
       cleanup(false);
       setError(createError.message || "Could not create a room.");
-      setBusy(false);
     }
   }
 
   function leaveRoom() {
     cleanup(true);
-    setRoomCode("");
     setJoinCode("");
     setStatus("You left the conversation.");
   }
 
   function toggleMute() {
     const track = localStreamRef.current?.getAudioTracks()?.[0];
-    if (!track) return;
+    if (!track || !route || mode !== "original") return;
     track.enabled = !track.enabled;
     setMuted(!track.enabled);
   }
 
   async function copyCode() {
+    const request = requestRef.current;
     try {
       await navigator.clipboard.writeText(roomCode);
-      setStatus("Room code copied. Share it privately with the other person.");
+      if (requestRef.current === request) setStatus("Room code copied. Share it privately with the other person.");
     } catch {
-      setStatus("Share this room code privately with the other person.");
+      if (requestRef.current === request) setStatus("Share this room code privately with the other person.");
     }
   }
+
+  const translated = mode === "translated";
+  const modeAvailable = !translated || (liveReady && typeof MediaRecorder !== "undefined");
+  const turnLabels = {
+    ready: "Ready to record", recording: "Recording your turn",
+    listening: "Hands-free is listening for speech", "auto-recording": "Recording your spoken turn",
+    finalizing: "Preparing your recording", translating: "Translating your turn",
+    playing: "Playing the other participant's translated turn", blocked: "Tap to play the translated turn",
+    cooldown: "Getting the microphone ready",
+  };
 
   return <section className="hero conversation-hero">
     <p className="eyebrow">PRIVATE TWO-PHONE VOICE ROOM</p>
     <h1>Talk together.<br /><span>Stay connected.</span></h1>
-    <p className="intro">Create a room on one phone and join it from the other. Microphone audio travels directly between devices using encrypted WebRTC. The server only helps the phones find each other.</p>
+    <p className="intro">Create a room on one phone and join it from the other. Use original voice or take turns speaking in any of 11 supported languages.</p>
     <section className="recorder-card">
       <div className="recorder-heading"><div><span className="field-label">LIVE VOICE CONNECTION</span><h2>Two-phone conversation</h2></div><span className={connected ? "mode-label live" : "mode-label"}>{connected ? "CONNECTED" : "₹0 PROTOTYPE"}</span></div>
       {!roomCode && <div className="room-actions">
-        <label className="room-consent"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span>I have told the other person that live microphone audio will be shared directly with their device, and they agree to participate.</span></label>
-        <button className="record-button" type="button" disabled={busy || !consent} onClick={createRoom}>{busy ? "Creating room…" : "Create a room"}</button>
+        <label className="select-label" htmlFor="room-mode">Room mode</label>
+        <select id="room-mode" value={mode} disabled={busy} onChange={(event) => { setMode(event.target.value); setConsent(false); }}>
+          <option value="original">Original voice</option>
+          <option value="translated">Translated turns</option>
+        </select>
+        {translated && <>
+          <label className="select-label" htmlFor="room-language">My speaking and listening language</label>
+          <select id="room-language" value={language} disabled={busy} onChange={(event) => { setLanguage(event.target.value); setConsent(false); }}>
+            {Object.entries(ROOM_LANGUAGES).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select>
+          <p className="call-footnote">Ask the other phone to choose the other language. {!modeAvailable && "Translated rooms require a live Sarvam backend and a browser with microphone recording."}</p>
+        </>}
+        <label className="room-consent"><input type="checkbox" checked={consent} disabled={busy} onChange={(event) => setConsent(event.target.checked)} /><span>{translated
+          ? "I agree to send my recorded turns to VaaniSetu and Sarvam for recognition, translation and synthesis, and to share the synthesized audio with the other participant."
+          : "I agree to share my live microphone audio directly with the other participant."}</span></label>
+        <button className="record-button" type="button" disabled={busy || !modeAvailable || !consent} onClick={createRoom}>{busy ? "Creating room…" : "Create a room"}</button>
         <div className="room-divider"><span>OR JOIN</span></div>
         <label className="select-label" htmlFor="join-room-code">Enter the other person's room code</label>
         <input id="join-room-code" className="phone-input room-code-input" autoCapitalize="characters" maxLength={8} placeholder="8-character code" value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, ""))} />
-        <button className="swap-button" type="button" disabled={busy || !consent || joinCode.length !== 8} onClick={() => connectToRoom(joinCode)}>Join room</button>
+        <button className="swap-button" type="button" disabled={busy || !modeAvailable || !consent || joinCode.length !== 8} onClick={() => connectToRoom(joinCode)}>Join room</button>
       </div>}
-      {roomCode && <div className="room-live">
+      <div className="room-live" hidden={!roomCode}>
         <span className="field-label">ROOM CODE · SHARE PRIVATELY</span>
         <div className="room-code">{roomCode}<button className="swap-button" type="button" onClick={copyCode}>Copy</button></div>
         <div className="call-status-panel"><span className={connected ? "status-dot connected" : "status-dot"} /><div><strong>{status}</strong><p>{role ? `You joined as participant ${role}.` : "Preparing your microphone and secure connection."} {micReady ? "Microphone permission is active." : ""}</p></div></div>
-        <audio ref={remoteAudioRef} className="remote-audio" autoPlay playsInline controls />
+        {translated
+          ? <audio ref={translatedAudioRef} playsInline />
+          : <audio ref={remoteAudioRef} className="remote-audio" autoPlay playsInline controls />}
+        {translated && route && <div className="call-status-panel" aria-live="polite"><div>
+          <strong>{ROOM_LANGUAGES[route.source]} to {ROOM_LANGUAGES[route.target]}</strong>
+          <p>{muted && turnState === "ready" ? "Microphone muted" : turnLabels[turnState]}</p>
+        </div></div>}
+        {translated && route && <label className="room-consent">
+          <input type="checkbox" checked={autoConsent} onChange={(event) => {
+            setAutoConsent(event.target.checked);
+            if (!event.target.checked) sessionRef.current?.pauseAutomatic();
+          }} />
+          <span>I agree to let this device detect my speech locally and automatically send detected turns for translation while hands-free is on.</span>
+        </label>}
         <div className="voice-room-controls">
-          <button className="swap-button" type="button" onClick={toggleMute} disabled={!micReady}>{muted ? "Unmute microphone" : "Mute microphone"}</button>
+          {translated ? <>
+            {route && <>
+              <button className="swap-button" type="button"
+                disabled={autoState === "off" && (!connected || !autoConsent || muted || turnState !== "ready")}
+                onClick={() => autoState === "off" ? sessionRef.current?.startAutomatic() : sessionRef.current?.pauseAutomatic()}>
+                {autoState === "off" ? "Start hands-free" : "Pause hands-free"}
+              </button>
+              <button className="swap-button" type="button" onClick={() => {
+                sessionRef.current?.setMuted(!muted);
+                setMuted(!muted);
+              }}>{muted ? "Unmute microphone" : "Mute microphone"}</button>
+            </>}
+            <button className="swap-button" type="button" disabled={!connected || muted || autoState !== "off" || !["ready", "recording"].includes(turnState)}
+              onClick={() => turnState === "recording" ? sessionRef.current?.stopRecording() : sessionRef.current?.startRecording()}>
+              {turnState === "recording" ? "Send turn" : "Record turn"}
+            </button>
+            {turnState === "blocked" && <button className="swap-button" type="button" onClick={() => sessionRef.current?.retryPlayback()}>Play translated turn</button>}
+          </> : <button className="swap-button" type="button" onClick={toggleMute} disabled={!micReady || !route}>{muted ? "Unmute microphone" : "Mute microphone"}</button>}
           <button className="record-button stop-button" type="button" onClick={leaveRoom}>Leave conversation</button>
         </div>
-        <p className="call-footnote">This milestone carries the original voice, not translated voice. No audio is sent to VaaniSetu's server or saved by this app. Both people should agree before starting. Mobile networks and restrictive Wi-Fi may prevent a direct peer connection because this free build does not use a paid TURN relay.</p>
-      </div>}
+        <p className="call-footnote">{translated
+          ? "Hands-free sends a turn after a brief pause, with an 8-second limit. For manual turns, pause hands-free, tap Record turn, speak for up to 10 seconds, then tap Send turn. Take turns and use headphones if the phones are near each other."
+          : "Original voice travels directly between the two devices over encrypted WebRTC."} Try the same Wi-Fi network if the phones cannot connect.</p>
+      </div>
+      {!roomCode && !error && status !== "Not connected" && <p role="status">{status}</p>}
       {error && <div className="notice" role="alert"><span className="notice-icon">!</span><p>{error}</p></div>}
     </section>
   </section>;

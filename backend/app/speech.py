@@ -1,6 +1,7 @@
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Query, UploadFile
 
+from app.sarvam_http import post_sarvam
 from app.firebase_auth import require_firebase_user
 
 from app.config import settings
@@ -13,6 +14,7 @@ MAX_AUDIO_BYTES = 10 * 1024 * 1024
 
 @router.post("/transcribe")
 async def transcribe_audio(
+    request: Request,
     file: UploadFile = File(...),
     language_code: str = Query(default="te-IN"),
     current_user: dict = Depends(require_firebase_user),
@@ -41,8 +43,10 @@ async def transcribe_audio(
     files = {"file": (filename, audio_bytes, content_type)}
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
-            response = await client.post(SARVAM_STT_URL, headers=headers, data=data, files=files)
+        response = await post_sarvam(
+            request, "recognition", SARVAM_STT_URL, headers=headers, data=data, files=files,
+            timeout=httpx.Timeout(90.0, connect=15.0),
+        )
         if response.is_error:
             raise HTTPException(
                 status_code=502,

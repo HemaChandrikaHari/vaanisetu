@@ -3,6 +3,7 @@ import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import { Capacitor } from "@capacitor/core";
 
 const isNative = Capacitor.isNativePlatform();
+const hasNativeAuth = isNative && Capacitor.isPluginAvailable("FirebaseAuthentication");
 
 function messageFor(error) {
   const code = error?.code || "";
@@ -30,7 +31,7 @@ export default function AuthGate({ children }) {
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    if (!isNative) { setChecking(false); return undefined; }
+    if (!hasNativeAuth) { setChecking(false); return undefined; }
     let active = true;
     let authListener;
     FirebaseAuthentication.getCurrentUser()
@@ -127,6 +128,16 @@ export default function AuthGate({ children }) {
   }
 
   if (!isNative) return <main className="auth-shell"><section className="auth-card"><div className="auth-brand-mark">VS</div><p className="auth-eyebrow">VOICE CONNECTS INDIA</p><h1>Welcome to VaaniSetu</h1><p>Email verification and secure sign-in are available in the Android app. Open the installed APK to create your account or sign in.</p></section></main>;
+
+  if (!hasNativeAuth) return (
+    <main className="auth-shell">
+      <section className="auth-card">
+        <div className="auth-brand-mark">VS</div>
+        <h1>Sign-in unavailable</h1>
+        <p>Firebase Authentication is unavailable in this build. Install an Android build configured for Firebase to create an account or sign in.</p>
+      </section>
+    </main>
+  );
 
   if (user && !user.emailVerified) return <main className="auth-shell"><section className="auth-card"><div className="auth-brand-mark">VS</div><p className="auth-eyebrow">ONE MORE STEP</p><h1>Verify your email</h1><p className="auth-subtitle">We've sent a verification link to <strong>{user.email}</strong>. Open that email and tap the link. Then return to VaaniSetu.</p>{notice && <div className="auth-notice" role="status">{notice}</div>}<div className="auth-form"><button className="auth-primary" disabled={busy} onClick={checkVerification}>{busy ? "Checking…" : "I've verified my email"}</button><button type="button" className="auth-secondary" disabled={busy} onClick={resendVerification}>Resend verification email</button><button type="button" className="auth-secondary" onClick={signOut}>Sign out</button></div><p className="auth-footer">If you don't see the email, check your spam or promotions folder. Your mobile number is contact information and is not SMS-verified.</p></section></main>;
 

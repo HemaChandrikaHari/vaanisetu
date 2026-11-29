@@ -2,8 +2,9 @@ import base64
 import binascii
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
+from app.sarvam_http import post_sarvam
 from app.firebase_auth import require_firebase_user
 from pydantic import BaseModel, Field
 
@@ -23,7 +24,7 @@ class SpeechSynthesisRequest(BaseModel):
 
 
 @router.post("/synthesize")
-async def synthesize_speech(payload: SpeechSynthesisRequest, current_user: dict = Depends(require_firebase_user)):
+async def synthesize_speech(request: Request, payload: SpeechSynthesisRequest, current_user: dict = Depends(require_firebase_user)):
     if payload.language_code not in TTS_LANGUAGE_CODES:
         raise HTTPException(
             status_code=400,
@@ -48,8 +49,10 @@ async def synthesize_speech(payload: SpeechSynthesisRequest, current_user: dict 
     body.pop("target_language_code", None)
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=15.0)) as client:
-            response = await client.post(SARVAM_TTS_URL, headers=headers, json=body)
+        response = await post_sarvam(
+            request, "synthesis", SARVAM_TTS_URL, headers=headers, json=body,
+            timeout=httpx.Timeout(60.0, connect=15.0),
+        )
         if response.is_error:
             raise HTTPException(status_code=502, detail=f"Speech synthesis provider returned HTTP {response.status_code}.")
         result = response.json()
