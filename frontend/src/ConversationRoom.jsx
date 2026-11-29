@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 
+import { translateTurn } from "./translateTurn.js";
+
 const ICE_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 
 function websocketUrl(apiBase, roomCode) {
@@ -28,6 +30,13 @@ export default function ConversationRoom({ apiBase }) {
   const [error, setError] = useState("");
   const [micReady, setMicReady] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [language, setLanguage] = useState("te-IN");
+  const [recording, setRecording] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const channelRef = useRef(null);
+  const recorderRef = useRef(null);
+  const timerRef = useRef(null);
+  const audioUrlRef = useRef(null);
   const socketRef = useRef(null);
   const heartbeatRef = useRef(null);
   const peerRef = useRef(null);
@@ -45,6 +54,15 @@ export default function ConversationRoom({ apiBase }) {
     heartbeatRef.current = null;
     socketRef.current?.close();
     socketRef.current = null;
+    clearTimeout(timerRef.current);
+    if (recorderRef.current?.state === "recording") {
+      recorderRef.current.onstop = null;
+      recorderRef.current.stop();
+    }
+    setRecording(false);
+    channelRef.current?.close();
+    channelRef.current = null;
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
     peerRef.current?.close();
     peerRef.current = null;
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -85,13 +103,74 @@ export default function ConversationRoom({ apiBase }) {
     }
   }
 
+  function attachChannel(channel) {
+    channelRef.current = channel;
+    channel.binaryType = "arraybuffer";
+    let chunks = [], mime = "audio/wav", size = 0, receiving = false;
+    channel.onopen = () => { setConnected(true); setStatus("Translated voice ready"); };
+    channel.onclose = () => setConnected(false);
+    channel.onmessage = event => {
+      if (event.data instanceof ArrayBuffer) {
+        if (receiving && size + event.data.byteLength <= 8000000) {
+          chunks.push(event.data); size += event.data.byteLength;
+        } else { receiving = false; chunks = []; }
+        return;
+      }
+      let msg; try { msg = JSON.parse(event.data); } catch { return; }
+      if (msg.type === "start") {
+        chunks = []; size = 0; receiving = true;
+        mime = typeof msg.mime === "string" && msg.mime.startsWith("audio/") ? msg.mime : "audio/wav";
+      } else if (msg.type === "end" && receiving) {
+        receiving = false;
+        if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+        audioUrlRef.current = URL.createObjectURL(new Blob(chunks, {type:mime}));
+        chunks = [];
+        if (remoteAudioRef.current) {
+          remoteAudioRef.current.src = audioUrlRef.current;
+          remoteAudioRef.current.play().catch(() => setStatus("Tap Play to hear the translation"));
+        }
+      }
+    };
+  }
+
+  function recordTurn() {
+    if (recording) { clearTimeout(timerRef.current); recorderRef.current?.stop(); return; }
+    const channel = channelRef.current;
+    if (channel?.readyState !== "open" || translating || !localStreamRef.current) return;
+    try {
+      const recorder = new MediaRecorder(localStreamRef.current);
+      recorderRef.current = recorder;
+      const chunks = [];
+      recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      recorder.onstop = async () => {
+        setRecording(false); setTranslating(true);
+        try {
+          const voice = await translateTurn(apiBase, new Blob(chunks,{type:recorder.mimeType}), language, language === "te-IN" ? "hi-IN" : "te-IN");
+          if (voice.size > 8000000) throw new Error("Translated turn too large");
+          const bytes = new Uint8Array(await voice.arrayBuffer());
+          if (channel.readyState !== "open") throw new Error("Peer disconnected");
+          channel.send(JSON.stringify({type:"start",mime:voice.type}));
+          for (let i=0;i<bytes.length;i+=16384) {
+            while (channel.bufferedAmount > 262144) {
+              if (channel.readyState !== "open") throw new Error("Peer disconnected");
+              await new Promise(resolve => setTimeout(resolve,30));
+            }
+            channel.send(bytes.slice(i,i+16384));
+          }
+          channel.send(JSON.stringify({type:"end"}));
+          setStatus("Translated voice sent");
+        } catch(e) { setError(e.message); } finally { setTranslating(false); }
+      };
+      recorder.start(); setRecording(true);
+      timerRef.current = setTimeout(() => { if(recorder.state === "recording") recorder.stop(); },15000);
+    } catch(e) { setError(e.message); }
+  }
+
   async function createPeerConnection() {
     if (peerRef.current) return peerRef.current;
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     peerRef.current = pc;
-    for (const track of localStreamRef.current?.getTracks() || []) {
-      pc.addTrack(track, localStreamRef.current);
-    }
+    pc.ondatachannel = event => attachChannel(event.channel);
     pc.ontrack = (event) => {
       const audio = remoteAudioRef.current;
       if (audio && event.streams?.[0]) {
@@ -121,6 +200,7 @@ export default function ConversationRoom({ apiBase }) {
       setStatus("Other participant joined. Connecting audio…");
       const pc = await createPeerConnection();
       if (pc.signalingState === "stable") {
+        attachChannel(pc.createDataChannel("translated-voice"));
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         await sendSignal("offer", pc.localDescription);
@@ -260,11 +340,11 @@ export default function ConversationRoom({ apiBase }) {
   return <section className="hero conversation-hero">
     <p className="eyebrow">PRIVATE TWO-PHONE VOICE ROOM</p>
     <h1>Talk together.<br /><span>Stay connected.</span></h1>
-    <p className="intro">Create a room on one phone and join it from the other. Microphone audio travels directly between devices using encrypted WebRTC. The server only helps the phones find each other.</p>
+    <p className="intro">Create a room on one phone and join it from the other. Speak in short turns. Sarvam AI processes recordings and translated audio travels through WebRTC.</p>
     <section className="recorder-card">
       <div className="recorder-heading"><div><span className="field-label">LIVE VOICE CONNECTION</span><h2>Two-phone conversation</h2></div><span className={connected ? "mode-label live" : "mode-label"}>{connected ? "CONNECTED" : "₹0 PROTOTYPE"}</span></div>
       {!roomCode && <div className="room-actions">
-        <label className="room-consent"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span>I have told the other person that live microphone audio will be shared directly with their device, and they agree to participate.</span></label>
+        <label className="room-consent"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span>I consent to Sarvam AI processing my recorded speech and transcript and sharing translated audio with the other participant.</span></label>
         <button className="record-button" type="button" disabled={busy || !consent} onClick={createRoom}>{busy ? "Creating room…" : "Create a room"}</button>
         <div className="room-divider"><span>OR JOIN</span></div>
         <label className="select-label" htmlFor="join-room-code">Enter the other person's room code</label>
@@ -275,12 +355,14 @@ export default function ConversationRoom({ apiBase }) {
         <span className="field-label">ROOM CODE · SHARE PRIVATELY</span>
         <div className="room-code">{roomCode}<button className="swap-button" type="button" onClick={copyCode}>Copy invite link</button></div>
         <div className="call-status-panel"><span className={connected ? "status-dot connected" : "status-dot"} /><div><strong>{status}</strong><p>{role ? `You joined as participant ${role}.` : "Preparing your microphone and secure connection."} {micReady ? "Microphone permission is active." : ""}</p></div></div>
+        <label>My spoken language <select value={language} disabled={recording || translating} onChange={e => setLanguage(e.target.value)}><option value="te-IN">Telugu</option><option value="hi-IN">Hindi</option></select></label>
+        <button type="button" className="record-button" disabled={!connected || translating || muted} onClick={recordTurn}>{translating ? "Translating…" : recording ? "Stop and send" : "Speak (15 seconds)"}</button>
         <audio ref={remoteAudioRef} className="remote-audio" autoPlay playsInline controls />
         <div className="voice-room-controls">
           <button className="swap-button" type="button" onClick={toggleMute} disabled={!micReady}>{muted ? "Unmute microphone" : "Mute microphone"}</button>
           <button className="record-button stop-button" type="button" onClick={leaveRoom}>Leave conversation</button>
         </div>
-        <p className="call-footnote">This milestone carries the original voice, not translated voice. No audio is sent to VaaniSetu's server or saved by this app. Both people should agree before starting. Mobile networks and restrictive Wi-Fi may prevent a direct peer connection because this free build does not use a paid TURN relay.</p>
+        <p className="call-footnote">This prototype sends translated audio in short turns. Recordings are processed by the translation backend. Both people should agree before starting. Mobile networks and restrictive Wi-Fi may prevent a direct peer connection because this free build does not use a paid TURN relay.</p>
       </div>}
       {error && <div className="notice" role="alert"><span className="notice-icon">!</span><p>{error}</p></div>}
     </section>
