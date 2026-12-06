@@ -5,13 +5,16 @@ only authenticates participants and relays SDP/ICE signalling; it never stores
 or receives microphone audio.
 """
 import asyncio
+import base64
+import hmac
 import json
 import logging
+import os
 import secrets
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from app.firebase_auth import require_firebase_user
@@ -32,9 +35,28 @@ class CreateRoomResponse(BaseModel):
     expires_in_seconds: int
 
 
+class TurnIceServer(BaseModel):
+    urls: list[str]
+    username: str
+    credential: str
+
+
 class CreateTicketResponse(BaseModel):
     ticket: str
     expires_in_seconds: int
+    ice_servers: list[TurnIceServer]
+
+
+def _turn_ice_servers() -> list[TurnIceServer]:
+    """Mint coturn REST credentials without exposing the server's shared secret."""
+    urls = [url.strip() for url in os.getenv("ROOM_TURN_URLS", "").split(",") if url.strip()]
+    secret = os.getenv("ROOM_TURN_SHARED_SECRET", "")
+    if not secret or not urls or any(not url.startswith(("turn:", "turns:")) for url in urls):
+        return []
+    expires = int(time.time()) + ROOM_TTL_SECONDS + 60
+    username = f"{expires}:{secrets.token_hex(12)}"
+    digest = hmac.digest(secret.encode(), username.encode(), "sha1")
+    return [TurnIceServer(urls=urls, username=username, credential=base64.b64encode(digest).decode())]
 
 
 def _new_room_code() -> str:
@@ -65,7 +87,7 @@ async def create_room(user: dict = Depends(require_firebase_user)):
 
 
 @router.post("/rooms/{room_code}/ticket", response_model=CreateTicketResponse)
-async def issue_room_ticket(room_code: str, user: dict = Depends(require_firebase_user)):
+async def issue_room_ticket(room_code: str, response: Response, user: dict = Depends(require_firebase_user)):
     code = room_code.strip().upper()
     if len(code) != 8 or any(char not in ROOM_ALPHABET for char in code):
         raise HTTPException(status_code=404, detail="Room not found or expired.")
@@ -88,7 +110,8 @@ async def issue_room_ticket(room_code: str, user: dict = Depends(require_firebas
             raise HTTPException(status_code=429, detail="Too many pending room joins. Wait a moment and try again.")
         ticket = secrets.token_urlsafe(32)
         room["tickets"][ticket] = {"uid": uid, "expires_at": now + 60}
-        return {"ticket": ticket, "expires_in_seconds": 60}
+        response.headers["Cache-Control"] = "no-store"
+        return {"ticket": ticket, "expires_in_seconds": 60, "ice_servers": _turn_ice_servers()}
 
 
 async def _send_peer_event(room: dict[str, Any], sender_uid: str, message: dict) -> None:
