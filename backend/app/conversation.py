@@ -5,8 +5,11 @@ only authenticates participants and relays SDP/ICE signalling; it never stores
 or receives microphone audio.
 """
 import asyncio
+import base64
+import hmac
 import json
 import logging
+import os
 import secrets
 import time
 from typing import Any
@@ -32,9 +35,32 @@ class CreateRoomResponse(BaseModel):
     expires_in_seconds: int
 
 
+class TurnIceServer(BaseModel):
+    urls: list[str]
+    username: str
+    credential: str
+
+
 class CreateTicketResponse(BaseModel):
     ticket: str
     expires_in_seconds: int
+    ice_servers: list[TurnIceServer]
+
+
+def _turn_ice_servers(now: float) -> list[TurnIceServer]:
+    urls = [
+        url.strip()
+        for url in os.getenv("ROOM_TURN_URLS", "").split(",")
+        if url.strip().startswith(("turn:", "turns:"))
+    ]
+    secret = os.getenv("ROOM_TURN_SHARED_SECRET")
+    if not urls or not secret:
+        return []
+    username = f"{int(now) + ROOM_TTL_SECONDS}:{secrets.token_urlsafe(12)}"
+    credential = base64.b64encode(
+        hmac.digest(secret.encode(), username.encode(), "sha1")
+    ).decode()
+    return [TurnIceServer(urls=urls, username=username, credential=credential)]
 
 
 def _new_room_code() -> str:
@@ -88,7 +114,7 @@ async def issue_room_ticket(room_code: str, user: dict = Depends(require_firebas
             raise HTTPException(status_code=429, detail="Too many pending room joins. Wait a moment and try again.")
         ticket = secrets.token_urlsafe(32)
         room["tickets"][ticket] = {"uid": uid, "expires_at": now + 60}
-        return {"ticket": ticket, "expires_in_seconds": 60}
+        return {"ticket": ticket, "expires_in_seconds": 60, "ice_servers": _turn_ice_servers(now)}
 
 
 async def _send_peer_event(room: dict[str, Any], sender_uid: str, message: dict) -> None:
