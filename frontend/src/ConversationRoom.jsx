@@ -206,10 +206,29 @@ export default function ConversationRoom({ apiBase, authHeaders, liveReady }) {
       const state = pc.connectionState || pc.iceConnectionState;
       window.clearTimeout(disconnectTimerRef.current);
       disconnectTimerRef.current = null;
-      function interrupted() {
+      async function interrupted() {
         if (!isCurrent()) return;
+        const iceState = pc.iceConnectionState;
+        const gatheringState = pc.iceGatheringState;
+        let summary = "";
+        try {
+          const stats = await pc.getStats();
+          const localTypes = new Set();
+          const remoteTypes = new Set();
+          let successfulPairs = 0;
+          stats.forEach((report) => {
+            if (report.type === "local-candidate" && report.candidateType) localTypes.add(report.candidateType);
+            if (report.type === "remote-candidate" && report.candidateType) remoteTypes.add(report.candidateType);
+            if (report.type === "candidate-pair" && report.state === "succeeded") successfulPairs++;
+          });
+          summary = ` Local: ${[...localTypes].sort().join(", ") || "none reported"}. Remote: ${[...remoteTypes].sort().join(", ") || "none reported"}. Successful pairs: ${successfulPairs}.`;
+        } catch {
+          summary = " ICE statistics unavailable.";
+        }
+        if (!isCurrent() || (pc.connectionState || pc.iceConnectionState) !== state) return;
         cleanup(false);
-        setError("Connection interrupted. Create or join a room again.");
+        setStatus("Connection failed");
+        setError(`Connection interrupted. ICE: ${iceState}. Gathering: ${gatheringState}.${summary}`);
       }
       if (state === "failed") interrupted();
       else if (state === "disconnected") {
