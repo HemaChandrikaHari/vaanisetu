@@ -126,9 +126,9 @@ export default function ConversationRoom({ apiBase, authHeaders, liveReady }) {
     }
   }
 
-  function createPeerConnection(offerer, request, base, publishIce) {
+  function createPeerConnection(offerer, request, base, publishIce, iceServers) {
     if (peerRef.current) return peerRef.current;
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers });
     peerRef.current = pc;
     const stream = localStreamRef.current;
     const translated = mode === "translated";
@@ -282,7 +282,7 @@ export default function ConversationRoom({ apiBase, authHeaders, liveReady }) {
       };
       const signaling = createRoomSignaling({
         isCurrent: () => socketRef.current === socket && requestRef.current === request,
-        createPeer: (offerer) => createPeerConnection(offerer, request, base, signaling.localCandidate),
+        createPeer: (offerer) => createPeerConnection(offerer, request, base, signaling.localCandidate, ticketData.ice_servers ?? ICE_SERVERS),
         send: (type, payload) => sendSignal(peerRef.current, type, payload),
         onNegotiating: () => setStatus("Connecting the two phones?"),
         onFailure: (signalError) => {

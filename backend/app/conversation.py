@@ -1,17 +1,19 @@
 """Authenticated, ephemeral WebRTC signalling rooms for two-phone voice sessions.
 
-Audio is exchanged directly between browsers/devices with WebRTC. This service
+Audio is exchanged between browsers/devices with WebRTC. This service
 only authenticates participants and relays SDP/ICE signalling; it never stores
 or receives microphone audio.
 """
 import asyncio
 import json
 import logging
+import os
 import secrets
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from app.firebase_auth import require_firebase_user
@@ -35,6 +37,7 @@ class CreateRoomResponse(BaseModel):
 class CreateTicketResponse(BaseModel):
     ticket: str
     expires_in_seconds: int
+    ice_servers: list[dict[str, Any]] | None = None
 
 
 def _new_room_code() -> str:
@@ -64,8 +67,30 @@ async def create_room(user: dict = Depends(require_firebase_user)):
     raise HTTPException(status_code=503, detail="Could not create a conversation room. Please try again.")
 
 
+async def _room_ice_servers(code: str) -> list[dict[str, Any]] | None:
+    token = os.getenv("TURNIX_API_TOKEN", "").strip()
+    if not token:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            response = await client.post(
+                "https://turnix.io/api/v1/credentials/ice",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"ttl": ROOM_TTL_SECONDS, "room": code},
+            )
+            response.raise_for_status()
+            servers = response.json()["iceServers"]
+            if not isinstance(servers, list) or not servers:
+                raise ValueError("No ICE servers")
+            return servers
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        logger.warning("Could not obtain TURN credentials for a voice room")
+        return None
+
+
 @router.post("/rooms/{room_code}/ticket", response_model=CreateTicketResponse)
-async def issue_room_ticket(room_code: str, user: dict = Depends(require_firebase_user)):
+async def issue_room_ticket(room_code: str, response: Response, user: dict = Depends(require_firebase_user)):
+    response.headers["Cache-Control"] = "no-store"
     code = room_code.strip().upper()
     if len(code) != 8 or any(char not in ROOM_ALPHABET for char in code):
         raise HTTPException(status_code=404, detail="Room not found or expired.")
@@ -88,7 +113,8 @@ async def issue_room_ticket(room_code: str, user: dict = Depends(require_firebas
             raise HTTPException(status_code=429, detail="Too many pending room joins. Wait a moment and try again.")
         ticket = secrets.token_urlsafe(32)
         room["tickets"][ticket] = {"uid": uid, "expires_at": now + 60}
-        return {"ticket": ticket, "expires_in_seconds": 60}
+    ice_servers = await _room_ice_servers(code)
+    return {"ticket": ticket, "expires_in_seconds": 60, "ice_servers": ice_servers}
 
 
 async def _send_peer_event(room: dict[str, Any], sender_uid: str, message: dict) -> None:
