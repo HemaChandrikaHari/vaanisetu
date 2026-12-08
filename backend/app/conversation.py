@@ -56,7 +56,7 @@ def _turn_ice_servers(now: float) -> list[TurnIceServer]:
     secret = os.getenv("ROOM_TURN_SHARED_SECRET")
     if not urls or not secret:
         return []
-    username = f"{int(now) + ROOM_TTL_SECONDS}:{secrets.token_urlsafe(12)}"
+    username = str(int(now) + ROOM_TTL_SECONDS)
     credential = base64.b64encode(
         hmac.digest(secret.encode(), username.encode(), "sha1")
     ).decode()
