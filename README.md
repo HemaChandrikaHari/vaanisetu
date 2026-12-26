@@ -212,4 +212,4 @@ GitHub Actions runs backend API tests, a frontend production build, and an Andro
 
 ## License
 
-No license has been selected yet.
+VaaniSetu's original code is licensed under the [MIT License](LICENSE). Third-party dependencies and services remain subject to their respective licenses and terms.
