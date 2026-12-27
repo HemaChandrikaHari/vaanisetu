@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  CHUNK_BYTES, MAX_AUDIO_BYTES, MAX_RECORDING_BYTES, createAudioReceiver, negotiateRoom, parseRoomControl, sendAudio, translateRoomTurn,
+  CHUNK_BYTES, MAX_AUDIO_BYTES, MAX_RECORDING_BYTES, MAX_TURN_MS, createAudioReceiver, negotiateRoom, parseRoomControl, sendAudio, translateRoomTurn,
 } from "../src/roomTranslation.js";
 import { createRoomSession } from "../src/roomSession.js";
 
@@ -157,7 +157,7 @@ test("authenticated pipeline routes speech and synthesis correctly in both direc
         assert.equal(typeof start, "number");
         timings.push(stage);
       },
-      blob: new Blob(["audio"], { type: "audio/webm" }),
+      blob: new Blob([new Uint8Array(480_044)], { type: "audio/wav" }),
       signal: new AbortController().signal,
       route,
     };
@@ -166,7 +166,7 @@ test("authenticated pipeline routes speech and synthesis correctly in both direc
     assert.deepEqual(JSON.parse(calls[1].body), {
       text: "test speech", source_language_code: route.source, target_language_code: route.target,
     });
-    assert.deepEqual(JSON.parse(calls[2].body), { text: "translated speech", language_code: route.target });
+    assert.deepEqual(JSON.parse(calls[2].body), { text: "translated speech", language_code: route.target, speech_sample_rate: 16_000 });
     await assert.rejects(translateRoomTurn({ ...options, blob: new Blob([new Uint8Array(MAX_RECORDING_BYTES + 1)]) }), /shorter/);
     assert.equal(calls.length, 3);
     assert.equal(authCalls, 1);
@@ -416,3 +416,9 @@ test("pausing an automatic turn aborts its request silently and restores manual 
 });
 
  test('all 110 distinct language routes negotiate', async () => { const { ROOM_LANGUAGES } = await import('../src/roomTranslation.js'); const codes = Object.keys(ROOM_LANGUAGES); assert.equal(codes.length,11); for (const source of codes) for (const target of codes) if(source !== target) assert.deepEqual(negotiateRoom({...telugu,language:source},{...hindi,language:target}),{source,target}); });
+
+test("manual turns allow up to 20 seconds and both turn modes stay under STT limits", () => {
+  assert.equal(MAX_TURN_MS, 20_000);
+  assert.ok(MAX_RECORDING_BYTES >= 480_044);
+  assert.ok(MAX_RECORDING_BYTES <= 512 * 1024);
+});

@@ -44,7 +44,7 @@ Browser microphone
   -> Browser plays translated voice
 ```
 
-The first version uses short speech turns. The UI caps recordings at 25 seconds. Streaming will follow after the short-turn pipeline is validated.
+The standalone translation recorder caps recordings at 25 seconds. In translated conversation rooms, hands-free turns end after a speech pause or 15 seconds, while manual Record turn allows up to 20 seconds. The room requests 16 kHz synthesis to reduce transmitted audio bytes, while retaining the existing 1 MiB peer-frame limit and 512 KiB recording limit. Both phones should use the same updated app; pause when the room is translating. These are bounded turns, not full-duplex simultaneous or continuous translation. Sarvam REST speech recognition accepts up to 30 seconds per request ([provider documentation](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api)); real-time partial transcription and incremental playback require separate integration and measured device tests.
 
 ## Requirements
 

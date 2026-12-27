@@ -1,5 +1,6 @@
 import base64
 import binascii
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -21,6 +22,9 @@ TTS_LANGUAGE_CODES = {
 class SpeechSynthesisRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2500)
     language_code: str
+    # The room uses 16 kHz to fit longer speech in the existing peer frame.
+    # All other callers retain the provider default by omitting this field.
+    speech_sample_rate: Literal[16000] | None = None
 
 
 @router.post("/synthesize")
@@ -47,6 +51,8 @@ async def synthesize_speech(request: Request, payload: SpeechSynthesisRequest, c
     # The public REST contract uses language_code; target_language_code is ignored
     # by REST TTS but is harmless for clients sharing a streaming configuration.
     body.pop("target_language_code", None)
+    if payload.speech_sample_rate is not None:
+        body["speech_sample_rate"] = payload.speech_sample_rate
 
     try:
         response = await post_sarvam(

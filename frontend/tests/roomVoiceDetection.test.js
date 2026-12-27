@@ -28,24 +28,24 @@ test("preserves the first syllable and waits for 900 ms of continuous silence", 
   assert.equal(samples.length, (25 + 20 + 50 + 1 + 15) * rate / 100);
 });
 
-test("discards short impulses and bounds audio to eight seconds of 16 kHz mono PCM", async () => {
+test("discards short impulses and bounds audio to fifteen seconds of 16 kHz mono PCM", async () => {
   let detector = createVoiceDetector(rate, 900);
   for (let i = 0; i < 6; i++) detector.push(block(0.1));
   for (let i = 0; i < 89; i++) detector.push(block(0.003));
   assert.deepEqual(detector.push(block(0.003)), { samples: null });
   detector = createVoiceDetector(rate, 900);
-  for (let i = 0; i < 799; i++) detector.push(block(0.1));
+  for (let i = 0; i < 1499; i++) detector.push(block(0.1));
   const { samples } = detector.push(block(0.1));
   const wav = encodeTurnWav(samples, rate);
   assert.equal(wav.type, "audio/wav");
-  assert.equal(wav.size, 256_044);
+  assert.equal(wav.size, 480_044);
   assert.ok(wav.size < MAX_RECORDING_BYTES);
   const view = new DataView(await wav.arrayBuffer());
   assert.equal(view.getUint32(0), 0x52494646);
   assert.equal(view.getUint16(22, true), 1);
   assert.equal(view.getUint32(24, true), 16_000);
   assert.equal(view.getUint16(34, true), 16);
-  assert.equal(view.getUint32(40, true), 256_000);
+  assert.equal(view.getUint32(40, true), 480_000);
   assert.equal(view.getInt16(44, true), 3277);
 });
 
@@ -67,3 +67,19 @@ test("configurable silence stays in range and speech resets the quiet timer", ()
 });
 
  test('default endpoint is 600 ms', () => { const detector = createVoiceDetector(rate); for (let i=0;i<30;i++) detector.push(block(0.05)); for(let i=0;i<59;i++) assert.equal(detector.push(block(0)), undefined); assert.equal(detector.push(block(0)).quietMs, 600); });
+
+test("ordinary 12-second speech waits for the silence endpoint, then fits upload limit", async () => {
+  const detector = createVoiceDetector(rate, 600);
+  let starts = 0;
+  for (let i = 0; i < 1200; i++) {
+    const result = detector.push(block(0.05));
+    if (result?.started) starts++;
+    else assert.equal(result, undefined, "speech prematurely ended");
+  }
+  assert.equal(starts, 1);
+  for (let i = 0; i < 59; i++) assert.equal(detector.push(block(0)), undefined);
+  const { samples } = detector.push(block(0));
+  const wav = encodeTurnWav(samples, rate);
+  assert.equal(samples.length, rate * 12.15);
+  assert.ok(wav.size <= MAX_RECORDING_BYTES);
+});
