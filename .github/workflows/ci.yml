@@ -37,9 +37,15 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
       - name: Build frontend
         working-directory: frontend
         run: npm run build
+      - name: Verify the checked-in Render web bundle
+        working-directory: frontend
+        run: npm run verify:render-web
 
   android:
     runs-on: ubuntu-latest

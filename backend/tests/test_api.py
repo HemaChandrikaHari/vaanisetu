@@ -1,4 +1,8 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+import base64
+import httpx
 
 from fastapi.testclient import TestClient
 
@@ -43,6 +47,24 @@ class VaaniSetuApiTests(unittest.TestCase):
         self.assertEqual(len(body["tts_languages"]), 11)
         self.assertIn({"code": "te-IN", "name": "Telugu"}, body["languages"])
         self.assertIn({"code": "hi-IN", "name": "Hindi"}, body["tts_languages"])
+
+    def test_room_synthesis_requests_supported_sample_rate_without_changing_defaults(self):
+        provider = AsyncMock(return_value=httpx.Response(200, json={
+            "audios": [base64.b64encode(b"RIFFsynthetic").decode()]
+        }))
+        with patch("app.tts.settings", SimpleNamespace(app_mode="live", sarvam_api_key="test-only")), \
+             patch("app.tts.post_sarvam", provider):
+            common = {"text": "test speech", "language_code": "hi-IN"}
+            response = self.client.post("/api/speech/synthesize", json={**common, "speech_sample_rate": 16000})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(provider.call_args.kwargs["json"]["speech_sample_rate"], 16000)
+            self.assertEqual(response.headers["Content-Type"], "audio/wav")
+            response = self.client.post("/api/speech/synthesize", json=common)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("speech_sample_rate", provider.call_args.kwargs["json"])
+            response = self.client.post("/api/speech/synthesize", json={**common, "speech_sample_rate": 9999})
+            self.assertEqual(response.status_code, 422)
+            self.assertEqual(provider.call_count, 2)
 
     def test_call_requires_explicit_consent(self):
         response = self.client.post("/api/calls/start", json={

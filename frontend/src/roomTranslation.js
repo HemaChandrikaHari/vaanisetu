@@ -1,7 +1,8 @@
 export const ROOM_CHANNEL = "vaanisetu-room-v1";
 export const ROOM_LANGUAGES = Object.freeze({ "te-IN": "Telugu", "hi-IN": "Hindi", "ta-IN": "Tamil", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "pa-IN": "Punjabi", "od-IN": "Odia", "en-IN": "English (India)" });
-export const MAX_TURN_MS = 10_000;
-export const MAX_RECORDING_BYTES = 256 * 1024;
+export const MAX_TURN_MS = 20_000;
+// Holds 15 seconds of mono 16 kHz PCM plus WAV header with bounded headroom.
+export const MAX_RECORDING_BYTES = 512 * 1024;
 export const MAX_AUDIO_BYTES = 1024 * 1024;
 export const CHUNK_BYTES = 12 * 1024;
 const MAX_CONTROL_BYTES = 512;
@@ -121,7 +122,7 @@ export async function translateRoomTurn({ base, authHeaders, blob, route, signal
   timing("translation", translationStart);
   const synthesisStart = performance.now();
   const audio = await post("/api/speech/synthesize", headers, JSON.stringify({
-    text: translatedText, language_code: route.target,
+    text: translatedText, language_code: route.target, speech_sample_rate: 16_000,
   }), "Voice synthesis");
   timing("synthesis_headers", synthesisStart);
   const downloadStart = performance.now();

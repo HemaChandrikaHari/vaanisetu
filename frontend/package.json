@@ -9,7 +9,9 @@
     "test": "node --test",
     "preview": "vite preview --host 0.0.0.0",
     "android:sync": "npm run build && cap sync android",
-    "android:open": "cap open android"
+    "android:open": "cap open android",
+    "build:render-web": "npm run build && node scripts/sync-render-web.mjs",
+    "verify:render-web": "node scripts/sync-render-web.mjs --check"
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^8.6.0",

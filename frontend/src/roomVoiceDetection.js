@@ -1,5 +1,5 @@
 export const AUTO_SAMPLE_RATE = 16_000;
-export const AUTO_MAX_SECONDS = 8;
+export const AUTO_MAX_SECONDS = 15;
 
 export const DEFAULT_SILENCE_MS = 600;
 

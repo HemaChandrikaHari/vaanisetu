@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-import { ROOM_CHANNEL, ROOM_LANGUAGES } from "./roomTranslation.js";
+import { ROOM_CHANNEL, ROOM_LANGUAGES, MAX_TURN_MS } from "./roomTranslation.js";
+import { AUTO_MAX_SECONDS } from "./roomVoiceDetection.js";
 import { createRoomSession } from "./roomSession.js";
 import { createRoomSignaling } from "./roomSignaling.js";
 
@@ -449,7 +450,7 @@ export default function ConversationRoom({ apiBase, authHeaders, liveReady }) {
           <button className="record-button stop-button" type="button" onClick={leaveRoom}>Leave conversation</button>
         </div>
         <p className="call-footnote">{translated
-          ? "Hands-free sends a turn after a brief pause, with an 8-second limit. For manual turns, pause hands-free, tap Record turn, speak for up to 10 seconds, then tap Send turn. Take turns and use headphones if the phones are near each other."
+          ? `Hands-free sends a turn after a brief pause or ${AUTO_MAX_SECONDS} seconds, whichever comes first. Wait for translation before continuing. For longer manual turns, pause hands-free, tap Record turn, speak for up to ${MAX_TURN_MS / 1000} seconds, then tap Send turn. Take turns and use headphones if the phones are near each other.`
           : "Original voice travels directly between the two devices over encrypted WebRTC."} Try the same Wi-Fi network if the phones cannot connect.</p>
       </div>
       {!roomCode && !error && status !== "Not connected" && <p role="status">{status}</p>}

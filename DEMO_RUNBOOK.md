@@ -23,7 +23,7 @@ Telugu → Hindi and Hindi → Telugu have been tested successfully in the insta
 - [ ] Test Telugu → Hindi with a short, clear sentence.
 - [ ] Test Hindi → Telugu using the direction swap control.
 - [ ] Confirm the transcript, translated text, and generated speech are all correct and audible.
-- [ ] Keep each utterance short (about 5–10 seconds) and pause between turns.
+- [ ] In a translated room, hands-free sends at a speech pause or 15 seconds; manual Record turn permits up to 20 seconds. Wait for translation before continuing. For longer messages, split at sentence boundaries.
 - [ ] Use a quiet room and headphones where possible. Have a mobile hotspot or backup network available.
 
 ## Suggested test phrases
