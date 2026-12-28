@@ -62,7 +62,7 @@ by approximately 27.4% without raising the peer cap:
 
 The per-stage timing callback reports local mock auth, recognition, translation,
 synthesis headers and download; local data-channel enqueue and receive are
-also timed and verified byte-exact. For the 4-second mock, local pipeline
+also timed and checked for matching byte counts (not a live network). For the 4-second mock, local pipeline
 medians were 2.197 ms before and 0.661 ms after; for 20 seconds they were
 3.337 and 6.716 ms. This variability in a shared cloud sandbox, including
 detector/encoder timings, means **no speed improvement is claimed**. See
