@@ -32,3 +32,28 @@ the source changes. The sync script intentionally retains older hashed assets
 so cached pages still load after a release. The verify step compares SHA-256
 hashes of every fresh Vite output file and fails on stale or missing content.
 No Render settings or paid services need changing.
+
+### Release and rollback compatibility gate (translated rooms)
+
+Keep the room client and API paired: the newer client requests 16 kHz WAV
+and checks the existing 1 MiB peer-frame limit. Older APIs silently ignore
+that option. Before publishing a new client, verify the matching backend
+forwards the request and checks the returned WAV rate. A provider mismatch
+returns a clear 502, with no extra synthesis retry or larger peer frame.
+See [Sarvam sample-rate reference](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/how-to/set-the-sample-rate).
+
+Do not roll back to a pre-release checkout after distributing a new hashed
+client. Its cached entry script can still fetch newer lazy assets, which
+would disappear. Instead, before releasing, prepare and test a compatible
+rollback commit that restores the previous application behavior while
+retaining every hashed asset from both releases and retaining the new TTS
+sample-rate capability. Verify both old and new asset manifests byte for
+byte from that rollback target and run the backend tests there. Keep the
+current and rollback build artifacts identified by exact commits; do not
+assume a historical free-tier artifact remains available indefinitely.
+
+Release remains on hold until a fresh rollback rebuild has been verified on
+Render free tier and a real, consented two-device translated-room test
+confirms the new audio path. No paid capacity or test calls are authorized
+by this document. If either gate cannot be verified, leave the current
+production build unchanged.
