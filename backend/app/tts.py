@@ -19,6 +19,28 @@ TTS_LANGUAGE_CODES = {
 }
 
 
+def _wav_sample_rate(audio: bytes) -> int | None:
+    """Read the declared RIFF/WAVE sample rate without decoding or copying audio."""
+    if len(audio) < 12 or audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+        return None
+    end = 8 + int.from_bytes(audio[4:8], "little")
+    if end < 12 or end > len(audio):
+        return None
+    offset = 12
+    while offset + 8 <= end:
+        size = int.from_bytes(audio[offset + 4:offset + 8], "little")
+        start = offset + 8
+        next_offset = start + size + (size & 1)
+        if next_offset > end:
+            return None
+        if audio[offset:offset + 4] == b"fmt ":
+            if size < 16:
+                return None
+            return int.from_bytes(audio[start + 4:start + 8], "little") or None
+        offset = next_offset
+    return None
+
+
 class SpeechSynthesisRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2500)
     language_code: str
@@ -76,6 +98,8 @@ async def synthesize_speech(request: Request, payload: SpeechSynthesisRequest, c
         audio_bytes = base64.b64decode(audios[0], validate=True)
     except (binascii.Error, ValueError):
         raise HTTPException(status_code=502, detail="Speech provider returned invalid audio data.")
+    if payload.speech_sample_rate is not None and _wav_sample_rate(audio_bytes) != payload.speech_sample_rate:
+        raise HTTPException(status_code=502, detail="Speech provider did not return the requested WAV sample rate.")
     return Response(
         content=audio_bytes,
         media_type="audio/wav",
