@@ -48,7 +48,11 @@ would disappear. Instead, before releasing, prepare and test a compatible
 rollback commit that restores the previous application behavior while
 retaining every hashed asset from both releases and retaining the new TTS
 sample-rate capability. Verify both old and new asset manifests byte for
-byte from that rollback target and run the backend tests there. Keep the
+byte from that rollback target and run the backend tests there. A prepared source-only rollback candidate is
+[`332147e9`](https://github.com/HemaChandrikaHari/vaanisetu/commit/332147e9e5b22e00b7db279134314e2c8fa410be),
+which restores the prior index and keeps the 13 hashed assets present in
+this candidate plus the sample-rate API. Its Git asset hashes match, but
+it has not been built/deployed on Render. Keep the
 current and rollback build artifacts identified by exact commits; do not
 assume a historical free-tier artifact remains available indefinitely.
 
