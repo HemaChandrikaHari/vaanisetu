@@ -1,0 +1,392 @@
+{
+  "warning": "Synthetic local-code timing only; no real speech recognition, translation quality, synthesis latency, microphone, network, or real playback measurement. A cap ends a turn; continuous conversation is not established.",
+  "node": "v24.24.0",
+  "warmups": 1,
+  "measuredRuns": 3,
+  "baseline": {
+    "sha": "c7cc3def8f75ae41dadf029766174baaffdd4a42",
+    "autoMaxSeconds": 8,
+    "maxManualMs": 10000,
+    "uploadCap": 262144,
+    "peerCap": 1048576
+  },
+  "candidate": {
+    "sha": "27cd22b81e6d3de09851ffedf6c9f9bd31bc8b96",
+    "autoMaxSeconds": 15,
+    "maxManualMs": 20000,
+    "uploadCap": 524288,
+    "peerCap": 1048576
+  },
+  "scenarios": [
+    {
+      "inputRate": 16000,
+      "spokenSeconds": 2,
+      "before": {
+        "kind": "silence",
+        "captureSeconds": 2.15,
+        "endpointSeconds": 2.6,
+        "trailingQuietMs": 600,
+        "uploadBytes": 68844,
+        "detectorMs": 9.002,
+        "encodeMs": 2.576
+      },
+      "after": {
+        "kind": "silence",
+        "captureSeconds": 2.15,
+        "endpointSeconds": 2.6,
+        "trailingQuietMs": 600,
+        "uploadBytes": 68844,
+        "detectorMs": 12.55,
+        "encodeMs": 2.928
+      }
+    },
+    {
+      "inputRate": 16000,
+      "spokenSeconds": 7,
+      "before": {
+        "kind": "silence",
+        "captureSeconds": 7.15,
+        "endpointSeconds": 7.6,
+        "trailingQuietMs": 600,
+        "uploadBytes": 228844,
+        "detectorMs": 51.696,
+        "encodeMs": 150.963
+      },
+      "after": {
+        "kind": "silence",
+        "captureSeconds": 7.15,
+        "endpointSeconds": 7.6,
+        "trailingQuietMs": 600,
+        "uploadBytes": 228844,
+        "detectorMs": 41.81,
+        "encodeMs": 13.658
+      }
+    },
+    {
+      "inputRate": 16000,
+      "spokenSeconds": 12,
+      "before": {
+        "kind": "cap",
+        "captureSeconds": 8,
+        "endpointSeconds": 8,
+        "trailingQuietMs": 0,
+        "uploadBytes": 256044,
+        "detectorMs": 7.632,
+        "encodeMs": 23.508
+      },
+      "after": {
+        "kind": "silence",
+        "captureSeconds": 12.15,
+        "endpointSeconds": 12.6,
+        "trailingQuietMs": 600,
+        "uploadBytes": 388844,
+        "detectorMs": 15.464,
+        "encodeMs": 4.954
+      }
+    },
+    {
+      "inputRate": 16000,
+      "spokenSeconds": 18,
+      "before": {
+        "kind": "cap",
+        "captureSeconds": 8,
+        "endpointSeconds": 8,
+        "trailingQuietMs": 0,
+        "uploadBytes": 256044,
+        "detectorMs": 60.972,
+        "encodeMs": 40.631
+      },
+      "after": {
+        "kind": "cap",
+        "captureSeconds": 15,
+        "endpointSeconds": 15,
+        "trailingQuietMs": 0,
+        "uploadBytes": 480044,
+        "detectorMs": 27.79,
+        "encodeMs": 78.477
+      }
+    },
+    {
+      "inputRate": 44100,
+      "spokenSeconds": 2,
+      "before": {
+        "kind": "silence",
+        "captureSeconds": 2.15,
+        "endpointSeconds": 2.601,
+        "trailingQuietMs": 600.816,
+        "uploadBytes": 68838,
+        "detectorMs": 96.699,
+        "encodeMs": 237.921
+      },
+      "after": {
+        "kind": "silence",
+        "captureSeconds": 2.15,
+        "endpointSeconds": 2.601,
+        "trailingQuietMs": 600.816,
+        "uploadBytes": 68838,
+        "detectorMs": 164.63,
+        "encodeMs": 176.266
+      }
+    },
+    {
+      "inputRate": 44100,
+      "spokenSeconds": 7,
+      "before": {
+        "kind": "silence",
+        "captureSeconds": 7.151,
+        "endpointSeconds": 7.602,
+        "trailingQuietMs": 600.816,
+        "uploadBytes": 228870,
+        "detectorMs": 125.034,
+        "encodeMs": 8.74
+      },
+      "after": {
+        "kind": "silence",
+        "captureSeconds": 7.151,
+        "endpointSeconds": 7.602,
+        "trailingQuietMs": 600.816,
+        "uploadBytes": 228870,
+        "detectorMs": 20.271,
+        "encodeMs": 12.891
+      }
+    },
+    {
+      "inputRate": 44100,
+      "spokenSeconds": 12,
+      "before": {
+        "kind": "cap",
+        "captureSeconds": 8,
+        "endpointSeconds": 8.002,
+        "trailingQuietMs": 0,
+        "uploadBytes": 256044,
+        "detectorMs": 59.858,
+        "encodeMs": 124.183
+      },
+      "after": {
+        "kind": "silence",
+        "captureSeconds": 12.152,
+        "endpointSeconds": 12.603,
+        "trailingQuietMs": 600.816,
+        "uploadBytes": 388902,
+        "detectorMs": 31.745,
+        "encodeMs": 39.063
+      }
+    },
+    {
+      "inputRate": 44100,
+      "spokenSeconds": 18,
+      "before": {
+        "kind": "cap",
+        "captureSeconds": 8,
+        "endpointSeconds": 8.002,
+        "trailingQuietMs": 0,
+        "uploadBytes": 256044,
+        "detectorMs": 82.323,
+        "encodeMs": 34.933
+      },
+      "after": {
+        "kind": "cap",
+        "captureSeconds": 15,
+        "endpointSeconds": 15,
+        "trailingQuietMs": 0,
+        "uploadBytes": 480044,
+        "detectorMs": 395.539,
+        "encodeMs": 62.644
+      }
+    },
+    {
+      "inputRate": 48000,
+      "spokenSeconds": 2,
+      "before": {
+        "kind": "silence",
+        "captureSeconds": 2.15,
+        "endpointSeconds": 2.6,
+        "trailingQuietMs": 600,
+        "uploadBytes": 68844,
+        "detectorMs": 44.228,
+        "encodeMs": 5.721
+      },
+      "after": {
+        "kind": "silence",
+        "captureSeconds": 2.15,
+        "endpointSeconds": 2.6,
+        "trailingQuietMs": 600,
+        "uploadBytes": 68844,
+        "detectorMs": 12.344,
+        "encodeMs": 2.825
+      }
+    },
+    {
+      "inputRate": 48000,
+      "spokenSeconds": 7,
+      "before": {
+        "kind": "silence",
+        "captureSeconds": 7.15,
+        "endpointSeconds": 7.6,
+        "trailingQuietMs": 600,
+        "uploadBytes": 228844,
+        "detectorMs": 51.394,
+        "encodeMs": 29.569
+      },
+      "after": {
+        "kind": "silence",
+        "captureSeconds": 7.15,
+        "endpointSeconds": 7.6,
+        "trailingQuietMs": 600,
+        "uploadBytes": 228844,
+        "detectorMs": 8.742,
+        "encodeMs": 7.442
+      }
+    },
+    {
+      "inputRate": 48000,
+      "spokenSeconds": 12,
+      "before": {
+        "kind": "cap",
+        "captureSeconds": 8,
+        "endpointSeconds": 8,
+        "trailingQuietMs": 0,
+        "uploadBytes": 256044,
+        "detectorMs": 4.765,
+        "encodeMs": 7.84
+      },
+      "after": {
+        "kind": "silence",
+        "captureSeconds": 12.15,
+        "endpointSeconds": 12.6,
+        "trailingQuietMs": 600,
+        "uploadBytes": 388844,
+        "detectorMs": 9.106,
+        "encodeMs": 10.158
+      }
+    },
+    {
+      "inputRate": 48000,
+      "spokenSeconds": 18,
+      "before": {
+        "kind": "cap",
+        "captureSeconds": 8,
+        "endpointSeconds": 8,
+        "trailingQuietMs": 0,
+        "uploadBytes": 256044,
+        "detectorMs": 34.103,
+        "encodeMs": 18.762
+      },
+      "after": {
+        "kind": "cap",
+        "captureSeconds": 15,
+        "endpointSeconds": 15,
+        "trailingQuietMs": 0,
+        "uploadBytes": 480044,
+        "detectorMs": 75.756,
+        "encodeMs": 25.8
+      }
+    }
+  ],
+  "outputScenarios": [
+    {
+      "syntheticOutputSeconds": 4,
+      "before": {
+        "requestedRate": 22050,
+        "responseBytes": 176444,
+        "outcome": "accepted",
+        "receivedBytes": 176444,
+        "localPipelineMedianMs": 2.197,
+        "stageMediansMs": {
+          "auth": 0.006,
+          "recognition": 0.503,
+          "translation": 0.826,
+          "synthesis_headers": 0.502,
+          "audio_download": 0.157
+        },
+        "localRtcEnqueueMedianMs": 0.026,
+        "localRtcReceiveMedianMs": 0.329
+      },
+      "after": {
+        "requestedRate": 16000,
+        "responseBytes": 128044,
+        "outcome": "accepted",
+        "receivedBytes": 128044,
+        "localPipelineMedianMs": 0.661,
+        "stageMediansMs": {
+          "auth": 0.005,
+          "recognition": 0.153,
+          "translation": 0.144,
+          "synthesis_headers": 0.139,
+          "audio_download": 0.136
+        },
+        "localRtcEnqueueMedianMs": 0.028,
+        "localRtcReceiveMedianMs": 0.261
+      }
+    },
+    {
+      "syntheticOutputSeconds": 20,
+      "before": {
+        "requestedRate": 22050,
+        "responseBytes": 882044,
+        "outcome": "accepted",
+        "receivedBytes": 882044,
+        "localPipelineMedianMs": 3.337,
+        "stageMediansMs": {
+          "auth": 0.011,
+          "recognition": 0.36,
+          "translation": 0.172,
+          "synthesis_headers": 0.666,
+          "audio_download": 0.41
+        },
+        "localRtcEnqueueMedianMs": 0.033,
+        "localRtcReceiveMedianMs": 3.167
+      },
+      "after": {
+        "requestedRate": 16000,
+        "responseBytes": 640044,
+        "outcome": "accepted",
+        "receivedBytes": 640044,
+        "localPipelineMedianMs": 6.716,
+        "stageMediansMs": {
+          "auth": 0.014,
+          "recognition": 1.158,
+          "translation": 0.636,
+          "synthesis_headers": 2.157,
+          "audio_download": 2.581
+        },
+        "localRtcEnqueueMedianMs": 0.046,
+        "localRtcReceiveMedianMs": 2.509
+      }
+    },
+    {
+      "syntheticOutputSeconds": 24,
+      "before": {
+        "requestedRate": 22050,
+        "responseBytes": 1058444,
+        "outcome": "peer-limit rejection",
+        "receivedBytes": 0,
+        "localPipelineMedianMs": 18.673,
+        "stageMediansMs": {
+          "auth": 0.005,
+          "recognition": 0.665,
+          "translation": 0.219,
+          "synthesis_headers": 7.09
+        },
+        "localRtcEnqueueMedianMs": null,
+        "localRtcReceiveMedianMs": null
+      },
+      "after": {
+        "requestedRate": 16000,
+        "responseBytes": 768044,
+        "outcome": "accepted",
+        "receivedBytes": 768044,
+        "localPipelineMedianMs": 1.041,
+        "stageMediansMs": {
+          "auth": 0.003,
+          "recognition": 0.146,
+          "translation": 0.075,
+          "synthesis_headers": 0.296,
+          "audio_download": 0.338
+        },
+        "localRtcEnqueueMedianMs": 0.022,
+        "localRtcReceiveMedianMs": 1.261
+      }
+    }
+  ]
+}
